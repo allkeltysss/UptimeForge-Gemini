@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -117,5 +118,29 @@ func TestRunPublicDeny(t *testing.T) {
 	res := r.RunPublic(context.Background(), spec, []netip.Prefix{netip.MustParsePrefix("95.24.1.0/24")})
 	if res.Status != checks.Down || res.Reason != "refused" {
 		t.Fatalf("a public run reached a denied address: %+v", res)
+	}
+}
+
+// The hub sends a node its exit IPs; the runner keeps the IPv4 ones for the
+// checks that ask from each (google-region), and an assignment without them
+// clears them.
+func TestApplyExitIPs(t *testing.T) {
+	r := New(context.Background(), slog.Default(), func(checks.Result) {})
+	if err := r.Apply(proto.Assign{ExitIPs: []string{"203.0.113.5", "2001:db8::1", "bad", "::ffff:198.51.100.7"}}); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	got := r.exit
+	r.mu.Unlock()
+	if want := []netip.Addr{netip.MustParseAddr("203.0.113.5"), netip.MustParseAddr("198.51.100.7")}; !slices.Equal(got, want) {
+		t.Fatalf("exit IPs %v, want %v", got, want)
+	}
+	if err := r.Apply(proto.Assign{}); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.exit != nil {
+		t.Fatalf("exit IPs kept: %v", r.exit)
 	}
 }

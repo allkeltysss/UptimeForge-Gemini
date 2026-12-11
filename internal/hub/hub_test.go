@@ -102,11 +102,12 @@ func TestGoogleRegionCheckOnNodes(t *testing.T) {
 		Defaults: Defaults{Interval: checks.Duration(30 * time.Second)},
 		Probes: []ProbeConfig{
 			{ID: "node-de", Token: "token-node-de-0123456789"},
-			{ID: "node-nl", Token: "token-node-nl-0123456789"},
+			{ID: "node-nl", Token: "token-node-nl-0123456789", ExitIPs: []string{"203.0.113.5", " 203.0.113.6", "203.0.113.5", "::ffff:198.51.100.7"}},
 		},
 		Checks: []CheckConfig{
 			{Spec: checks.Spec{ID: "gemini", Type: "google-region"}, Probes: []string{"id=node-de", "id=node-nl"}},
-			{Spec: checks.Spec{ID: "gemini-5m", Type: "google-region", Interval: checks.Duration(5 * time.Minute)}, Probes: []string{"id=node-de"}},
+			// Saved before exit IPs came, when the check asked IPv4 and IPv6 apart.
+			{Spec: checks.Spec{ID: "gemini-5m", Type: "google-region", Interval: checks.Duration(5 * time.Minute), Params: map[string]string{"ip_family": "both"}}, Probes: []string{"id=node-de"}},
 		},
 	}
 	if err := cfg.normalize(); err != nil {
@@ -132,18 +133,29 @@ func TestGoogleRegionCheckOnNodes(t *testing.T) {
 	if got := h.checks["gemini"].probes; !slices.Equal(got, []string{"node-de", "node-nl"}) {
 		t.Errorf("runs on %v, want both nodes although they do not probe", got)
 	}
+	if _, ok := h.checks["gemini-5m"].cfg.Params["ip_family"]; ok {
+		t.Error("legacy ip_family kept")
+	}
 	a := h.assignmentFor(h.probes["node-nl"])
+	de := h.assignmentFor(h.probes["node-de"])
 	h.mu.Unlock()
 	if len(a.Checks) != 1 || a.Checks[0].ID != "gemini" || a.Checks[0].Interval.D() != 15*time.Minute {
 		t.Fatalf("node-nl assignment: %+v", a.Checks)
+	}
+	// Each node is sent its own exit IPs, cleaned up, and no one else's.
+	if want := []string{"203.0.113.5", "203.0.113.6", "198.51.100.7"}; !slices.Equal(a.ExitIPs, want) {
+		t.Fatalf("node-nl exit IPs %v, want %v", a.ExitIPs, want)
+	}
+	if de.ExitIPs != nil {
+		t.Fatalf("node-de exit IPs %v", de.ExitIPs)
 	}
 
 	ru := func(err string) checks.Result {
 		return checks.Result{CheckID: "gemini", Status: checks.Down, Reason: "google_region", Error: err}
 	}
 	for range 2 { // retries = 2
-		h.Ingest("node-de", []checks.Result{ru("Google region RU (IPv6)")})
-		h.Ingest("node-nl", []checks.Result{ru("Google region RU (IPv4, IPv6)")})
+		h.Ingest("node-de", []checks.Result{ru("Google region RU")})
+		h.Ingest("node-nl", []checks.Result{ru("Google region RU (203.0.113.6)")})
 	}
 	ev := rec.find(model.EventOpen, "gemini")
 	if ev == nil || ev.Incident.Kind != model.KindDown || ev.Incident.Target != "accounts.google.com" {
@@ -153,8 +165,39 @@ func TestGoogleRegionCheckOnNodes(t *testing.T) {
 	for _, l := range ev.Incident.Lines {
 		errs[l.Probe] = l.Reason + ": " + l.Error
 	}
-	if errs["node-de"] != "google_region: Google region RU (IPv6)" || errs["node-nl"] != "google_region: Google region RU (IPv4, IPv6)" {
+	if errs["node-de"] != "google_region: Google region RU" || errs["node-nl"] != "google_region: Google region RU (203.0.113.6)" {
 		t.Fatalf("lines: %v", errs)
+	}
+}
+
+func TestExitIPs(t *testing.T) {
+	many := make([]string, maxExitIPs+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("203.0.113.%d", i+1)
+	}
+	for name, tc := range map[string]struct {
+		p    ProbeConfig
+		want string
+	}{
+		"IPv6":       {ProbeConfig{ID: "n", ExitIPs: []string{"2001:db8::1"}}, "is not an IPv4 address"},
+		"not an IP":  {ProbeConfig{ID: "n", ExitIPs: []string{"de-1.example.com"}}, "is not an IPv4 address"},
+		"with port":  {ProbeConfig{ID: "n", ExitIPs: []string{"203.0.113.5:443"}}, "is not an IPv4 address"},
+		"proxy":      {ProbeConfig{ID: "n", Via: "socks5://127.0.0.1:1080", ExitIPs: []string{"203.0.113.5"}}, "not for a proxy"},
+		"checker":    {ProbeConfig{ID: "n", Role: RoleChecker, ExitIPs: []string{"203.0.113.5"}}, "not for a proxy or a checker"},
+		"too many":   {ProbeConfig{ID: "n", ExitIPs: many}, "at most 16"},
+		"blank only": {ProbeConfig{ID: "n", ExitIPs: []string{" ", ""}}, ""},
+	} {
+		err := tc.p.normalizeExitIPs()
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%s: %v", name, err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%s: got %v, want %q", name, err, tc.want)
+		}
+	}
+	p := ProbeConfig{ID: "n", ExitIPs: many[:maxExitIPs]}
+	if err := p.normalizeExitIPs(); err != nil || len(p.ExitIPs) != maxExitIPs {
+		t.Fatalf("%d addresses: %v", len(p.ExitIPs), err)
 	}
 }
 

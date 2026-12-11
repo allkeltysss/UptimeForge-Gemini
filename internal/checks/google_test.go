@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -70,41 +71,63 @@ func TestRegionList(t *testing.T) {
 	}
 }
 
-// googleFake answers the sign-in page per address family: the dialer sends
-// tcp4 to one server and tcp6 to another, as Google sees a dual-stack node
-// at two addresses it may place in two countries.
+// googleFake answers the sign-in page per way out: a network for the
+// probe's own dialer ("tcp4" from the default route, "tcp" through an
+// upstream proxy) or an exit IP the check binds to. Google sees each exit IP
+// apart and may place them in different countries.
 type googleFake struct {
 	mu     sync.Mutex
 	dialed []string
-	srv    map[string]*httptest.Server // network -> server; missing: unreachable
+	srv    map[string]*httptest.Server // way out -> server; nil: unreachable from there
 }
 
 func newGoogleFake(t *testing.T, answers map[string]http.HandlerFunc) *googleFake {
 	t.Helper()
 	g := &googleFake{srv: map[string]*httptest.Server{}}
-	for network, h := range answers {
+	for from, h := range answers {
+		if h == nil {
+			g.srv[from] = nil
+			continue
+		}
 		s := httptest.NewServer(h)
 		t.Cleanup(s.Close)
-		g.srv[network] = s
+		g.srv[from] = s
 	}
-	old := googleRegionURL
+	old, oldFrom := googleRegionURL, dialFrom
 	googleRegionURL = "http://accounts.google.test/v3/signin/identifier?flowName=GlifSetupAndroid"
-	t.Cleanup(func() { googleRegionURL = old })
+	dialFrom = func(src netip.Addr) func(context.Context, string, string) (net.Conn, error) {
+		return func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if network != "tcp4" {
+				return nil, fmt.Errorf("exit IP %s dialed over %s", src, network)
+			}
+			s, ok := g.srv[src.String()]
+			if !ok {
+				// What Linux says binding to an address the machine does not have.
+				return nil, fmt.Errorf("dial tcp4 %s:0->%s: bind: cannot assign requested address", src, addr)
+			}
+			return g.connect(ctx, "from "+src.String(), s, addr)
+		}
+	}
+	t.Cleanup(func() { googleRegionURL, dialFrom = old, oldFrom })
 	return g
 }
 
-func (g *googleFake) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+func (g *googleFake) connect(ctx context.Context, way string, s *httptest.Server, addr string) (net.Conn, error) {
 	g.mu.Lock()
-	g.dialed = append(g.dialed, network)
+	g.dialed = append(g.dialed, way)
 	g.mu.Unlock()
-	s, ok := g.srv[network]
-	if !ok {
-		return nil, fmt.Errorf("dial %s %s: connect: network is unreachable", network, addr)
+	if s == nil {
+		return nil, fmt.Errorf("dial tcp4 %s: connect: network is unreachable", addr)
 	}
 	return (&net.Dialer{}).DialContext(ctx, "tcp", s.Listener.Addr().String())
 }
 
-func (g *googleFake) networks() string {
+// dial is the probe's own dialer.
+func (g *googleFake) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	return g.connect(ctx, network, g.srv[network], addr)
+}
+
+func (g *googleFake) ways() string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return strings.Join(slices.Sorted(slices.Values(g.dialed)), ",")
@@ -120,71 +143,88 @@ func region(code string) http.HandlerFunc {
 	}
 }
 
-func runGoogle(t *testing.T, g *googleFake, params map[string]string, via json.RawMessage) Result {
+func runGoogle(t *testing.T, g *googleFake, params map[string]string, via json.RawMessage, exit ...string) Result {
 	t.Helper()
 	s := &Spec{ID: "g", Type: "google-region", Timeout: Duration(10 * time.Second), Params: params}
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	return Run(context.Background(), s, &Env{Dial: g.dial, Via: via})
+	env := &Env{Dial: g.dial, Via: via}
+	for _, ip := range exit {
+		env.ExitIPs = append(env.ExitIPs, netip.MustParseAddr(ip))
+	}
+	return Run(context.Background(), s, env)
 }
 
+const (
+	exitA = "203.0.113.5"
+	exitB = "203.0.113.6"
+	exitC = "198.51.100.7"
+)
+
 func TestGoogleRegion(t *testing.T) {
-	t.Run("both families abroad", func(t *testing.T) {
-		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": region("DE"), "tcp6": region("NL")})
+	t.Run("default route, IPv4 only", func(t *testing.T) {
+		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": region("DE"), "tcp6": region("RU"), "tcp": region("RU")})
 		r := runGoogle(t, g, nil, nil)
 		wantUp(t, r)
-		if r.Info["region_ipv4"] != "DE" || r.Info["region_ipv6"] != "NL" || g.networks() != "tcp4,tcp6" {
-			t.Fatalf("info %v, dialed %s", r.Info, g.networks())
+		if r.Info["region"] != "DE" || len(r.Info) != 1 || g.ways() != "tcp4" {
+			t.Fatalf("info %v, dialed %s", r.Info, g.ways())
 		}
 	})
-	t.Run("IPv6 placed in Russia", func(t *testing.T) {
-		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": region("DE"), "tcp6": region("RU")})
+	t.Run("default route placed in Russia", func(t *testing.T) {
+		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": region("RU")})
 		r := runGoogle(t, g, nil, nil)
 		wantDown(t, r, "google_region")
-		if r.Error != "Google region RU (IPv6)" || !r.Settled || r.Info["region_ipv4"] != "DE" {
+		if r.Error != "Google region RU" || !r.Settled || r.Info["region"] != "RU" {
 			t.Fatalf("%+v", r)
 		}
 	})
-	t.Run("both in Russia", func(t *testing.T) {
-		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": region("RU"), "tcp6": region("RU")})
-		if r := runGoogle(t, g, nil, nil); r.Error != "Google region RU (IPv4, IPv6)" {
+	t.Run("every exit IP asked from itself", func(t *testing.T) {
+		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": region("RU"), exitA: region("DE"), exitB: region("NL"), exitC: region("FI")})
+		r := runGoogle(t, g, nil, nil, exitA, exitB, exitC)
+		wantUp(t, r)
+		if r.Info[exitA] != "DE" || r.Info[exitB] != "NL" || r.Info[exitC] != "FI" || len(r.Info) != 3 {
+			t.Fatalf("info %v", r.Info)
+		}
+		// The default route is not asked: the node's users leave from the exit IPs.
+		if g.ways() != "from "+exitC+",from "+exitA+",from "+exitB {
+			t.Fatalf("dialed %s", g.ways())
+		}
+	})
+	t.Run("some exit IPs placed in Russia", func(t *testing.T) {
+		g := newGoogleFake(t, map[string]http.HandlerFunc{exitA: region("RU"), exitB: region("DE"), exitC: region("RU")})
+		r := runGoogle(t, g, nil, nil, exitA, exitB, exitC)
+		wantDown(t, r, "google_region")
+		if r.Error != "Google region RU ("+exitA+", "+exitC+")" || !r.Settled || r.Info[exitB] != "DE" {
 			t.Fatalf("%+v", r)
 		}
 	})
 	t.Run("two denied regions", func(t *testing.T) {
-		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": region("RU"), "tcp6": region("BY")})
-		if r := runGoogle(t, g, nil, nil); r.Error != "Google region RU (IPv4), BY (IPv6)" {
+		g := newGoogleFake(t, map[string]http.HandlerFunc{exitA: region("RU"), exitB: region("BY")})
+		if r := runGoogle(t, g, nil, nil, exitA, exitB); r.Error != "Google region RU ("+exitA+"), BY ("+exitB+")" {
 			t.Fatalf("%+v", r)
 		}
-	})
-	t.Run("one family asked", func(t *testing.T) {
-		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": region("DE"), "tcp6": region("RU")})
-		r := runGoogle(t, g, map[string]string{"ip_family": "ipv4"}, nil)
-		wantUp(t, r)
-		if g.networks() != "tcp4" || r.Info["region_ipv4"] != "DE" || len(r.Info) != 1 {
-			t.Fatalf("info %v, dialed %s", r.Info, g.networks())
-		}
-		g = newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": region("DE"), "tcp6": region("RU")})
-		wantDown(t, runGoogle(t, g, map[string]string{"ip_family": "ipv6"}, nil), "google_region")
 	})
 	t.Run("own deny list", func(t *testing.T) {
-		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": region("ZZ"), "tcp6": region("DE")})
-		wantUp(t, runGoogle(t, g, nil, nil)) // unknown to Google is not a denied country by default
-		r := runGoogle(t, g, map[string]string{"deny_regions": "zz, ru"}, nil)
-		if r.Status != Down || r.Error != "Google region ZZ (IPv4)" {
+		g := newGoogleFake(t, map[string]http.HandlerFunc{exitA: region("ZZ"), exitB: region("DE")})
+		wantUp(t, runGoogle(t, g, nil, nil, exitA, exitB)) // unknown to Google is not a denied country by default
+		r := runGoogle(t, g, map[string]string{"deny_regions": "zz, ru"}, nil, exitA, exitB)
+		if r.Status != Down || r.Error != "Google region ZZ ("+exitA+")" {
 			t.Fatalf("%+v", r)
 		}
 	})
-	t.Run("no IPv6 on the server", func(t *testing.T) {
-		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": region("DE")})
-		r := runGoogle(t, g, nil, nil)
-		wantUp(t, r)
-		if r.Info["region_ipv4"] != "DE" || r.Info["region_ipv6"] != "n/a (unreachable)" {
-			t.Fatalf("info %v", r.Info)
+	t.Run("exit IP not on the server", func(t *testing.T) {
+		g := newGoogleFake(t, map[string]http.HandlerFunc{exitA: region("DE")})
+		r := runGoogle(t, g, nil, nil, exitA, exitB)
+		wantDown(t, r, "config")
+		if r.Error != exitB+": not an address of this server" || r.Info[exitA] != "DE" || r.Info[exitB] != "n/a (config)" {
+			t.Fatalf("%+v", r)
 		}
-		g = newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": region("RU")})
-		wantDown(t, runGoogle(t, g, nil, nil), "google_region")
+		// A denied region is what the alert is about, whatever else is wrong.
+		g = newGoogleFake(t, map[string]http.HandlerFunc{exitA: region("RU")})
+		if r := runGoogle(t, g, nil, nil, exitA, exitB); r.Reason != "google_region" || r.Error != "Google region RU ("+exitA+")" {
+			t.Fatalf("%+v", r)
+		}
 	})
 	t.Run("Google unreachable", func(t *testing.T) {
 		g := newGoogleFake(t, nil)
@@ -193,24 +233,30 @@ func TestGoogleRegion(t *testing.T) {
 		if r.Settled {
 			t.Fatal("a network failure is retried soon, like any other check's")
 		}
+		g = newGoogleFake(t, map[string]http.HandlerFunc{exitA: region("DE"), exitB: nil})
+		r = runGoogle(t, g, nil, nil, exitA, exitB)
+		wantDown(t, r, "unreachable")
+		if !strings.HasPrefix(r.Error, exitB+": ") || r.Settled {
+			t.Fatalf("%+v", r)
+		}
 	})
 	t.Run("Google refuses", func(t *testing.T) {
 		limited := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }
-		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": limited, "tcp6": limited})
+		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": limited})
 		r := runGoogle(t, g, nil, nil)
 		wantDown(t, r, "http_status")
 		if r.Error != "HTTP 429" || !r.Settled {
 			t.Fatalf("%+v", r)
 		}
-		// What Google said is the story, not the family the probe has no route for.
-		g = newGoogleFake(t, map[string]http.HandlerFunc{"tcp6": limited})
-		if r := runGoogle(t, g, nil, nil); r.Reason != "http_status" {
+		// What Google said is the story, not the exit IP it could not be reached from.
+		g = newGoogleFake(t, map[string]http.HandlerFunc{exitA: nil, exitB: limited})
+		if r := runGoogle(t, g, nil, nil, exitA, exitB); r.Reason != "http_status" || r.Error != exitB+": HTTP 429" || !r.Settled {
 			t.Fatalf("%+v", r)
 		}
 	})
 	t.Run("page changed", func(t *testing.T) {
 		changed := func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<html>new sign-in</html>") }
-		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": changed, "tcp6": changed})
+		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp4": changed})
 		r := runGoogle(t, g, nil, nil)
 		wantDown(t, r, "bad_response")
 		if !r.Settled {
@@ -218,11 +264,50 @@ func TestGoogleRegion(t *testing.T) {
 		}
 	})
 	t.Run("through an upstream proxy", func(t *testing.T) {
-		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp": region("RU")})
-		r := runGoogle(t, g, nil, json.RawMessage(`{"protocol":"socks"}`))
+		g := newGoogleFake(t, map[string]http.HandlerFunc{"tcp": region("RU"), exitA: region("DE")})
+		// The proxy decides how it leaves; the probe's own exit IPs are not its.
+		r := runGoogle(t, g, nil, json.RawMessage(`{"protocol":"socks"}`), exitA)
 		wantDown(t, r, "google_region")
-		if r.Error != "Google region RU" || r.Info["region"] != "RU" || g.networks() != "tcp" {
-			t.Fatalf("%+v, dialed %s", r, g.networks())
+		if r.Error != "Google region RU" || r.Info["region"] != "RU" || g.ways() != "tcp" {
+			t.Fatalf("%+v, dialed %s", r, g.ways())
 		}
 	})
+	t.Run("legacy ip_family is refused here", func(t *testing.T) {
+		s := &Spec{ID: "g", Type: "google-region", Params: map[string]string{"ip_family": "both"}}
+		if err := s.Validate(); err == nil {
+			t.Fatal("the hub drops it on load; a spec carrying it is a bug")
+		}
+	})
+}
+
+func TestDialFromBindsSource(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Skip(err)
+	}
+	defer ln.Close()
+	got := make(chan string, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			got <- err.Error()
+			return
+		}
+		got <- c.RemoteAddr().(*net.TCPAddr).AddrPort().Addr().String()
+		c.Close()
+	}()
+	src := netip.MustParseAddr("127.0.0.2") // all of 127/8 is this machine's on Linux
+	c, err := dialFrom(src)(context.Background(), "tcp4", ln.Addr().String())
+	if err != nil {
+		t.Skipf("no 127.0.0.2 here: %v", err)
+	}
+	c.Close()
+	if from := <-got; from != "127.0.0.2" {
+		t.Fatalf("connected from %s", from)
+	}
+	// An address the machine does not have is named as such.
+	_, err = dialFrom(netip.MustParseAddr("192.0.2.123"))(context.Background(), "tcp4", ln.Addr().String())
+	if err == nil || !notLocal(err) {
+		t.Fatalf("got %v", err)
+	}
 }

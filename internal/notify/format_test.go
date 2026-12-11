@@ -50,12 +50,12 @@ func TestFormatGoogleRegion(t *testing.T) {
 		Key: "gemini", Name: "Gemini", Target: "accounts.google.com", Kind: model.KindPartial, Severity: model.Warning,
 		Started: time.Now().Add(-3 * time.Minute),
 		Lines: []model.ProbeLine{
-			{Probe: "de", Name: "node-de", Region: "de", Reason: "google_region", Error: "Google region RU (IPv6)"},
+			{Probe: "de", Name: "node-de", Region: "de", Reason: "google_region", Error: "Google region RU (203.0.113.6)"},
 			{Probe: "nl", Name: "node-nl", Region: "nl", OK: true, LatencyMS: 410},
 		},
 	}
 	ru := (&Formatter{Lang: "ru", Loc: time.UTC}).Incident(inc, time.Now())
-	for _, want := range []string{"Google видит регион RU (IPv6), Gemini недоступен", "node-de", "Gemini не работает", "геолокации"} {
+	for _, want := range []string{"Google видит регион RU (203.0.113.6), Gemini недоступен", "node-de", "Gemini не работает", "геолокации"} {
 		if !strings.Contains(ru, want) {
 			t.Errorf("ru card lacks %q:\n%s", want, ru)
 		}
@@ -65,7 +65,7 @@ func TestFormatGoogleRegion(t *testing.T) {
 	}
 	inc.Kind, inc.Lines = model.KindDown, inc.Lines[:1]
 	en := (&Formatter{Lang: "en", Loc: time.UTC}).Incident(inc, time.Now())
-	for _, want := range []string{"Google sees region RU (IPv6), no Gemini there", "country without Gemini"} {
+	for _, want := range []string{"Google sees region RU (203.0.113.6), no Gemini there", "country without Gemini"} {
 		if !strings.Contains(en, want) {
 			t.Errorf("en card lacks %q:\n%s", want, en)
 		}

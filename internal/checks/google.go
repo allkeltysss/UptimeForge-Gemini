@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -33,7 +34,6 @@ func init() {
 		Type: "google-region", Category: "web", Interval: Duration(15 * time.Minute),
 		Fields: []Field{
 			{Name: "deny_regions", Kind: "text", Required: true, Default: DefaultGeminiDenied},
-			{Name: "ip_family", Kind: "select", Default: "both", Options: []string{"both", "ipv4", "ipv6"}},
 		},
 		target: func(map[string]string) string { return googleRegionHost },
 		validate: func(p params) error {
@@ -79,9 +79,9 @@ func regionList(s string) ([]string, error) {
 	return out, nil
 }
 
-// regionAnswer is what Google said over one address family.
+// regionAnswer is what Google said about one exit IP.
 type regionAnswer struct {
-	family string // IPv4, IPv6, or "" through an upstream proxy (it picks)
+	from   string // the exit IP asked from; "" for the default route or a proxy
 	region string
 	reason string // when region is empty
 	err    error
@@ -96,46 +96,46 @@ func checkGoogleRegion(ctx context.Context, s *Spec, env *Env) Result {
 	if err != nil {
 		return fail("config", err)
 	}
-	families := map[string][]string{"ipv4": {"IPv4"}, "ipv6": {"IPv6"}}[p["ip_family"]]
+	from := []netip.Addr{{}} // the default route
 	switch {
 	case env.Via != nil:
 		// The proxy chooses how it reaches Google, as it does for the users
 		// behind it: one answer, whatever address it leaves from.
-		families = []string{""}
-	case families == nil:
-		// Google often places the two addresses of one server in different
-		// countries, and a node reaches Google over IPv6 when it has it.
-		families = []string{"IPv4", "IPv6"}
+	case len(env.ExitIPs) > 0 && !env.Public:
+		// A node with several addresses sends its users out from the ones
+		// its operator named: each is asked about on its own.
+		from = env.ExitIPs
 	}
-	answers := make([]regionAnswer, len(families))
+	answers := make([]regionAnswer, len(from))
 	var wg sync.WaitGroup
-	for i, fam := range families {
-		wg.Go(func() { answers[i] = askGoogleRegion(ctx, env, fam) })
+	for i, src := range from {
+		wg.Go(func() { answers[i] = askGoogleRegion(ctx, env, src) })
 	}
 	wg.Wait()
 	return regionResult(answers, deny)
 }
 
-// regionResult judges the answers: a denied region over any family fails
-// the check; a family that could not ask fails it only when no other one
-// could (a server without IPv6 is not broken for it).
+// regionResult judges the answers: a denied region from any exit IP fails
+// the check; so does an exit IP that got no answer at all, since its
+// operator named it.
 func regionResult(answers []regionAnswer, deny []string) Result {
 	r := Result{Info: map[string]string{}}
 	var denied []regionAnswer
-	var got *regionAnswer
+	failed := -1
 	for i, a := range answers {
 		key := "region"
-		if a.family != "" {
-			key = "region_" + strings.ToLower(a.family)
+		if a.from != "" {
+			key = a.from
 		}
 		if a.region == "" {
 			r.Info[key] = "n/a (" + a.reason + ")"
+			// What Google said beats an address it could not be reached from.
+			if failed < 0 || a.answered && !answers[failed].answered {
+				failed = i
+			}
 			continue
 		}
 		r.Info[key] = a.region
-		if got == nil {
-			got = &answers[i]
-		}
 		if slices.Contains(deny, a.region) {
 			denied = append(denied, a)
 		}
@@ -144,49 +144,71 @@ func regionResult(answers []regionAnswer, deny []string) Result {
 	case len(denied) > 0:
 		r.Status, r.Reason, r.Error = Down, "google_region", "Google region "+regionText(denied)
 		r.Settled = true
-	case got == nil:
-		// What Google said beats a family the probe could not reach it over.
-		i := max(slices.IndexFunc(answers, func(a regionAnswer) bool { return a.answered }), 0)
-		a := answers[i]
+	case failed >= 0:
+		a := answers[failed]
 		r.Status, r.Reason, r.Error = Down, a.reason, a.err.Error()
+		if a.from != "" {
+			r.Error = a.from + ": " + r.Error
+		}
 		r.Settled = a.answered
 	}
 	return r
 }
 
-// regionText names the denied regions with their families: "RU (IPv4,
-// IPv6)", "RU (IPv4), BY (IPv6)", or "RU" through a proxy.
+// regionText names the denied regions with the exit IPs Google placed
+// there: "RU (203.0.113.5, 203.0.113.6), BY (198.51.100.7)", or just "RU"
+// without exit IPs.
 func regionText(denied []regionAnswer) string {
 	var order []string
-	fams := map[string][]string{}
+	from := map[string][]string{}
 	for _, a := range denied {
-		if _, ok := fams[a.region]; !ok {
+		if _, ok := from[a.region]; !ok {
 			order = append(order, a.region)
 		}
-		fams[a.region] = append(fams[a.region], a.family)
+		if a.from != "" {
+			from[a.region] = append(from[a.region], a.from)
+		} else if from[a.region] == nil {
+			from[a.region] = []string{}
+		}
 	}
 	parts := make([]string, len(order))
 	for i, reg := range order {
 		parts[i] = reg
-		if f := slices.DeleteFunc(fams[reg], func(s string) bool { return s == "" }); len(f) > 0 {
+		if f := from[reg]; len(f) > 0 {
 			parts[i] += " (" + strings.Join(f, ", ") + ")"
 		}
 	}
 	return strings.Join(parts, ", ")
 }
 
-// askGoogleRegion fetches the page over one family ("" lets the dialer
-// choose) and reads the region off it.
-func askGoogleRegion(ctx context.Context, env *Env, family string) regionAnswer {
-	a := regionAnswer{family: family}
-	network := map[string]string{"IPv4": "tcp4", "IPv6": "tcp6"}[family]
-	if network == "" {
-		network = "tcp"
+// dialFrom dials over IPv4 from src, an address of this machine; replaced
+// in tests.
+var dialFrom = func(src netip.Addr) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := &net.Dialer{LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(src, 0))}
+	return d.DialContext
+}
+
+// askGoogleRegion fetches the page over IPv4 from src (zero: the default
+// route), or through the probe's upstream proxy, and reads the region off it.
+func askGoogleRegion(ctx context.Context, env *Env, src netip.Addr) regionAnswer {
+	a := regionAnswer{}
+	dial := func(ctx context.Context, _, addr string) (net.Conn, error) { return env.Dial(ctx, "tcp4", addr) }
+	switch {
+	case env.Via != nil:
+		dial = func(ctx context.Context, _, addr string) (net.Conn, error) { return env.Dial(ctx, "tcp", addr) }
+	case src.IsValid():
+		a.from = src.String()
+		from := dialFrom(src)
+		dial = func(ctx context.Context, _, addr string) (net.Conn, error) {
+			c, err := from(ctx, "tcp4", addr)
+			if err != nil && notLocal(err) {
+				return nil, errNotLocal
+			}
+			return c, err
+		}
 	}
 	client := &http.Client{Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-			return env.Dial(ctx, network, addr)
-		},
+		DialContext:         dial,
 		TLSHandshakeTimeout: tlsHandshakeTimeout,
 		DisableKeepAlives:   true,
 	}}
@@ -202,6 +224,9 @@ func askGoogleRegion(ctx context.Context, env *Env, family string) regionAnswer 
 	if err != nil {
 		err = plainErr(err)
 		a.reason, a.err = reasonOf(ctx, err), err
+		if errors.Is(err, errNotLocal) {
+			a.reason, a.err = "config", errNotLocal
+		}
 		return a
 	}
 	defer resp.Body.Close()
@@ -221,7 +246,17 @@ func askGoogleRegion(ctx context.Context, env *Env, family string) regionAnswer 
 	return a
 }
 
-var errNoRegion = errors.New("Google's page names no region")
+var (
+	errNoRegion = errors.New("Google's page names no region")
+	errNotLocal = errors.New("not an address of this server")
+)
+
+// notLocal reports a bind to an address this machine does not have (Linux
+// and macOS, then Windows wording).
+func notLocal(err error) bool {
+	s := err.Error()
+	return strings.Contains(s, "cannot assign requested address") || strings.Contains(s, "requested address is not valid")
+}
 
 // scanRegion reads r until the region field, keeping only a window of it in
 // memory: the field sits about a megabyte into the page.

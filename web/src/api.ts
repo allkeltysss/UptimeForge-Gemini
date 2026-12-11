@@ -121,6 +121,8 @@ export interface ProbeConfig {
   remnawave_node?: string;
   /** Set by hand in the servers list; empty: a node when the panel has it, else infra. */
   class?: ServerClass;
+  /** The IPv4 addresses this server sends its users out from: google-region asks from each. Not on proxies or checkers. */
+  exit_ips?: string[];
 }
 
 export type ServerClass = 'node' | 'infra';

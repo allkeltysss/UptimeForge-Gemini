@@ -1,4 +1,4 @@
-import { Alert, Autocomplete, Button, Group, Modal, NumberInput, SegmentedControl, Select, Stack, Switch, Tabs, Text, TextInput, Textarea } from '@mantine/core';
+import { Alert, Autocomplete, Button, Group, Modal, NumberInput, SegmentedControl, Select, Stack, Switch, Tabs, TagsInput, Text, TextInput, Textarea } from '@mantine/core';
 import { IconAlertCircle, IconAlertTriangle, IconBrandDocker, IconBinary, IconTerminal2 } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, queryClient, useRemnawave, type Install, type NetworkView, type ProbeConfig, type ServerClass } from '../api';
@@ -31,6 +31,8 @@ const L = {
     trusted: 'Доверенный', trusted_hint: 'Получит проверки с секретами: VPN-ссылки, подписки, пароли. Включайте только для машин, владельцу которых доверяете.',
     cls: 'Тип сервера', cls_auto: 'Авто', cls_node: 'Нода', cls_infra: 'Инфраструктура', cls_hint: 'Для вкладок в списке серверов. Авто: нода, если сервер есть в панели Remnawave, иначе инфраструктура.',
     asn: 'ASN', from_net: 'Определено по сети агента. Измените — и значение закрепится; очистите — снова будет браться из сети.', locked: 'Задано вручную. Очистите поле, чтобы снова брать из сети.',
+    exit_ips: 'IP выхода (IPv4)', exit_ips_ph: '203.0.113.5 и Enter',
+    exit_ips_hint: 'Адреса, с которых сервер выпускает клиентов в интернет. Проверка «Регион Google (Gemini)» спрашивает Google с каждого отдельно. Пусто — с адреса по умолчанию.',
   },
   en: {
     create: 'New server', edit: 'Server settings', mode: 'How the probe connects',
@@ -56,6 +58,8 @@ const L = {
     trusted: 'Trusted', trusted_hint: 'Gets checks with secrets: VPN links, subscriptions, passwords. Only for machines whose owner you trust.',
     cls: 'Server type', cls_auto: 'Auto', cls_node: 'Node', cls_infra: 'Infrastructure', cls_hint: 'For the tabs of the servers list. Auto: a node when the Remnawave panel has the server, infrastructure otherwise.',
     asn: 'ASN', from_net: 'Found from the agent’s network. Change it and the value sticks; clear it and it follows the network again.', locked: 'Set by hand. Clear the field to follow the network again.',
+    exit_ips: 'Exit IPs (IPv4)', exit_ips_ph: '203.0.113.5 and Enter',
+    exit_ips_hint: 'The addresses this server sends its users out from. The Google region (Gemini) check asks Google from each of them. Empty: from the default address.',
   },
 };
 
@@ -145,14 +149,16 @@ export function networkLabels(n?: NetworkView): Record<string, string> {
 
 /**
  * probeBody is a probe config the hub accepts: trusted only on a checker, a
- * role only on an agent. For a checker, a network label the user changed
- * from what the form showed is locked (the lookup leaves it alone), a cleared
- * one is unlocked and follows the network again, and an untouched one that
- * is not locked is left to the network.
+ * role only on an agent, exit IPs only on our own agents and the hub. For a
+ * checker, a network label the user changed from what the form showed is
+ * locked (the lookup leaves it alone), a cleared one is unlocked and follows
+ * the network again, and an untouched one that is not locked is left to the
+ * network.
  */
 export function probeBody(next: ProbeConfig, shown: Record<string, string>): ProbeConfig {
   const body: ProbeConfig = { ...next, labels: Object.fromEntries(Object.entries(next.labels ?? {}).filter(([k, v]) => v && k !== 'id' && k !== 'role')) };
   if (body.via || body.local) delete body.role;
+  if (body.via || body.role === 'checker' || !body.exit_ips?.length) delete body.exit_ips;
   if (body.role !== 'checker') {
     delete body.trusted;
     delete body.labels_locked;
@@ -298,6 +304,12 @@ export function ProbeForm({ initial, network, opened, onClose, hubURL }: {
           {mode === 'agent' && !checker && (
             <Switch checked={!!p.probing} onChange={(e) => { const probing = e.currentTarget.checked; setP((x) => ({ ...x, probing })); }}
               label={t('probing')} description={t('probing_hint')} />
+          )}
+          {(mode === 'local' || (mode === 'agent' && !checker)) && (
+            <TagsInput label={t('exit_ips')} description={t('exit_ips_hint')} placeholder={t('exit_ips_ph')}
+              splitChars={[',', ' ', ';']} maxTags={16} clearable
+              styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12 } }}
+              value={p.exit_ips ?? []} onChange={(v) => setP((x) => ({ ...x, exit_ips: v.map((s) => s.trim()).filter(Boolean) }))} />
           )}
           {mode === 'agent' && checker && (
             <Switch checked={!!p.trusted} color="orange" onChange={(e) => { const trusted = e.currentTarget.checked; setP((x) => ({ ...x, trusted })); }}

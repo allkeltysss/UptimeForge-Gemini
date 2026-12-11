@@ -292,6 +292,44 @@ type ProbeConfig struct {
 	// Class sorts a server in the servers list: ClassNode or ClassInfra.
 	// Empty: a node when the panel has it, else infrastructure.
 	Class string `yaml:"class" json:"class,omitempty"`
+
+	// ExitIPs are the IPv4 addresses a node sends its users' traffic from
+	// (Xray's sendThrough), when it has several. Checks about the server's
+	// own address (google-region) ask from each; empty: from the default
+	// route. Only for our own servers and the hub itself.
+	ExitIPs []string `yaml:"exit_ips" json:"exit_ips,omitempty"`
+}
+
+// maxExitIPs bounds ProbeConfig.ExitIPs: each is one more request to Google
+// every interval.
+const maxExitIPs = 16
+
+// normalizeExitIPs checks and cleans ExitIPs: IPv4 only, each once, written
+// the canonical way.
+func (p *ProbeConfig) normalizeExitIPs() error {
+	var out []string
+	for _, s := range p.ExitIPs {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		a, err := netip.ParseAddr(s)
+		if err != nil || !a.Unmap().Is4() {
+			return fmt.Errorf("probe %s: exit_ips: %q is not an IPv4 address", p.ID, s)
+		}
+		if s = a.Unmap().String(); !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	switch {
+	case len(out) == 0:
+	case p.Via != "" || p.Checker():
+		return fmt.Errorf("probe %s: exit_ips are for our own servers and the hub, not for a proxy or a checker", p.ID)
+	case len(out) > maxExitIPs:
+		return fmt.Errorf("probe %s: at most %d exit_ips", p.ID, maxExitIPs)
+	}
+	p.ExitIPs = out
+	return nil
 }
 
 const (
@@ -634,6 +672,9 @@ func (c *Config) normalize() error {
 		if p.Trusted && !p.Checker() {
 			return fmt.Errorf("probe %s: trusted is only for role %s", p.ID, RoleChecker)
 		}
+		if err := p.normalizeExitIPs(); err != nil {
+			return err
+		}
 		if p.TokenHash != "" {
 			if other, dup := tokens[p.TokenHash]; dup {
 				return fmt.Errorf("probes %s and %s share a token", other, p.ID)
@@ -673,6 +714,11 @@ func (c *Config) normalize() error {
 			return fmt.Errorf("duplicate check id %s", ch.ID)
 		}
 		cids[ch.ID] = true
+		if ch.Type == "google-region" {
+			// Asked IPv4 and IPv6 apart before exit IPs came; a check saved
+			// with it still loads.
+			delete(ch.Params, "ip_family")
+		}
 		if err := ch.Spec.Validate(); err != nil {
 			return err
 		}

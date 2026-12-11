@@ -218,6 +218,11 @@ type Env struct {
 	// Public marks a run for the public Checks API: it may connect to public
 	// addresses only (see publicdial.go).
 	Public bool
+	// ExitIPs are the addresses this server sends its users' traffic from
+	// (the hub's ProbeConfig.ExitIPs). A check about the server's own
+	// address, google-region, asks from each of them; empty: from the
+	// default route.
+	ExitIPs []netip.Addr
 	// Deny is what a public run on this probe must not reach beyond the
 	// machine's own interfaces, which are added at every run: the probe's
 	// public addresses as services and the hub see them, the operator's

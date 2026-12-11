@@ -119,6 +119,10 @@ type Assign struct {
 	// LocalIP asks the agent to ask its domestic "what is my address"
 	// services too: it is a checker. Our servers never ask them.
 	LocalIP bool `json:"local_ip,omitempty"`
+	// ExitIPs are the IPv4 addresses this server sends its users' traffic
+	// from, as the operator set them: checks about the server's own address
+	// (google-region) ask from each. Empty: from the default route.
+	ExitIPs []string `json:"exit_ips,omitempty"`
 }
 
 type Results struct {

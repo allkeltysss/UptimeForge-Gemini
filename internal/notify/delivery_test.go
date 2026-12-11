@@ -330,7 +330,7 @@ func TestReasonTexts(t *testing.T) {
 		reason, err, ru, en string
 	}{
 		{"http_status", "HTTP 503", "ответ 503", "answered 503"},
-		{"google_region", "Google region RU (IPv4, IPv6)", "Google видит регион RU (IPv4, IPv6), Gemini недоступен", "Google sees region RU (IPv4, IPv6), no Gemini there"},
+		{"google_region", "Google region RU (203.0.113.5, 203.0.113.6)", "Google видит регион RU (203.0.113.5, 203.0.113.6), Gemini недоступен", "Google sees region RU (203.0.113.5, 203.0.113.6), no Gemini there"},
 		{"dns_mismatch", "got 10.0.0.1", "подмена DNS", "DNS spoofing"},
 		{"egress", "exit 1.2.3.4", "не тот IP выхода", "wrong exit IP"},
 		{"cert_expiring", "in 3 days", "сертификат скоро истечёт", "certificate expires soon"},
