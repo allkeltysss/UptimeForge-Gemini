@@ -774,6 +774,11 @@ func (c *Config) normalize() error {
 func (c *Config) withDefaults(ch CheckConfig) CheckConfig {
 	if ch.Interval == 0 {
 		ch.Interval = c.Defaults.Interval
+		// A type that asks a third party (Google for its region) brings its
+		// own, longer default: the hub-wide one is for our own services.
+		if t, ok := checks.TypeOf(ch.Type); ok && t.Interval > 0 {
+			ch.Interval = t.Interval
+		}
 	}
 	if ch.Timeout == 0 {
 		ch.Timeout = c.Defaults.Timeout

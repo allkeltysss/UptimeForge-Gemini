@@ -2,6 +2,8 @@ package notify
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +38,60 @@ func TestFormatIncident(t *testing.T) {
 	for _, want := range []string{"🟢 <b>Восстановлено</b>", "Было: 🟠 Блок в RU · 2 из 3 проб", "27 мин", "было онлайн до 412"} {
 		if !strings.Contains(res, want) {
 			t.Errorf("resolved message lacks %q:\n%s", want, res)
+		}
+	}
+}
+
+// A node Google moved to Russia reads as that, with the region per node,
+// not as a block in some country or an unconfirmed single probe; the UI
+// (web/src/reason.ts, ProbeLines.tsx) words it the same.
+func TestFormatGoogleRegion(t *testing.T) {
+	inc := &model.Incident{
+		Key: "gemini", Name: "Gemini", Target: "accounts.google.com", Kind: model.KindPartial, Severity: model.Warning,
+		Started: time.Now().Add(-3 * time.Minute),
+		Lines: []model.ProbeLine{
+			{Probe: "de", Name: "node-de", Region: "de", Reason: "google_region", Error: "Google region RU (IPv6)"},
+			{Probe: "nl", Name: "node-nl", Region: "nl", OK: true, LatencyMS: 410},
+		},
+	}
+	ru := (&Formatter{Lang: "ru", Loc: time.UTC}).Incident(inc, time.Now())
+	for _, want := range []string{"Google видит регион RU (IPv6), Gemini недоступен", "node-de", "Gemini не работает", "геолокации"} {
+		if !strings.Contains(ru, want) {
+			t.Errorf("ru card lacks %q:\n%s", want, ru)
+		}
+	}
+	if strings.Contains(ru, "блокировк") {
+		t.Errorf("ru card calls it blocking:\n%s", ru)
+	}
+	inc.Kind, inc.Lines = model.KindDown, inc.Lines[:1]
+	en := (&Formatter{Lang: "en", Loc: time.UTC}).Incident(inc, time.Now())
+	for _, want := range []string{"Google sees region RU (IPv6), no Gemini there", "country without Gemini"} {
+		if !strings.Contains(en, want) {
+			t.Errorf("en card lacks %q:\n%s", want, en)
+		}
+	}
+	if strings.Contains(en, "Only one probe") {
+		t.Errorf("en card says the single probe is unconfirmed:\n%s", en)
+	}
+
+	b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "reason.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	uiRU, uiEN, _ := strings.Cut(string(b), "\n  en: {")
+	for lang, part := range map[string]string{"ru": uiRU, "en": uiEN} {
+		want := `google_region: "` + strings.Replace(texts[lang]["r_google_region"], "%s", "{0}", 1) + `"`
+		if !strings.Contains(part, want) {
+			t.Errorf("reason.ts %s lacks %s", lang, want)
+		}
+	}
+	b, err = os.ReadFile(filepath.Join("..", "..", "web", "src", "components", "ProbeLines.tsx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lang := range []string{"ru", "en"} {
+		if !strings.Contains(string(b), texts[lang]["why_google_region"]) {
+			t.Errorf("ProbeLines.tsx words why_google_region (%s) differently", lang)
 		}
 	}
 }

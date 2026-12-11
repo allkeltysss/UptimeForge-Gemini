@@ -20,6 +20,7 @@ const L = {
     why_never: 'Агент ещё ни разу не подключался к хабу.',
     why_no_net: 'Базовые проверки не проходят — у пробы пропал интернет. Она исключена из консенсуса, чтобы не было ложных тревог.',
     why_subscription: 'Хаб не может скачать подписку: клиенты не обновят конфиги, а список проверяемых конфигов заморожен.',
+    why_google_region: 'Google относит адрес к стране, где Gemini не работает: у клиентов этой ноды его нет. Помогут другой IP, заявка в Google на исправление геолокации или выход в Google через другой сервер.',
     why_users_drop: 'Нода на связи с панелью, а клиенты до неё не доходят: похоже на блокировку ТСПУ.',
     why_users_gone: 'Нода потеряла связь с панелью, клиенты отвалились вместе с ней.',
     why_users_mass: 'Онлайн упал сразу на большинстве нод: похоже на сбой панели или сети, а не на блок одной ноды.',
@@ -46,6 +47,7 @@ const L = {
     why_never: 'The agent has never connected to the hub.',
     why_no_net: 'Baseline checks fail — the probe lost internet. It is excluded from consensus to avoid false alarms.',
     why_subscription: "The hub can't download the subscription: clients can't update configs and the checked config list is frozen.",
+    why_google_region: "Google places the address in a country without Gemini: this node's clients cannot use it. A new IP, a geolocation correction request to Google, or reaching Google through another server helps.",
     why_users_drop: 'The node is connected to the panel, but clients no longer reach it: looks like a DPI ban.',
     why_users_gone: 'The node lost the panel, and its clients went with it.',
     why_users_mass: 'Users dropped on most nodes at once: looks like a panel or network failure, not one banned node.',
@@ -87,6 +89,8 @@ export function useWhy() {
       return r ? t(`why_${r}` as 'why_host_cpu') : '';
     }
     const failing = lines.filter((l) => !l.ok);
+    // Each node asks Google about itself: "blocked" or "only one probe" would explain nothing.
+    if (failing.length && failing.every((l) => l.reason === 'google_region')) return t('why_google_region');
     let s = '';
     if (kind === 'down') s = lines.length === 1 ? t('why_down_single') : t('why_down');
     else if (kind === 'blocked') s = t('why_blocked', (opts.region ?? '').toUpperCase());

@@ -126,6 +126,22 @@ checks:
       link: ${UF_TG_PROXY_LINK}     # tg://proxy?… or https://t.me/proxy?…; or address + secret
       # dc: 2
 
+  # Which country Google places each node in (the region of its sign-in
+  # page, ipregion.sh's "Google" line). Google refreshes its geo data now and
+  # then and a node abroad can turn "Russian", where Gemini is not offered.
+  # Each server asks about its own address, so name the servers abroad by id
+  # (that works with probing off; never the RU ones, Google is right about
+  # them). A virtual probe `via` a node's VPN link asks the way its users do.
+  # Every 15 minutes unless `interval` says otherwise.
+  - id: gemini
+    name: Gemini on the nodes
+    group: VPN nodes
+    type: google-region
+    probes: ["id=de-dc", "id=hub"]
+    params:
+      deny_regions: "RU,BY,CN,IR,KP,CU,SY,AF"   # the default: where Gemini is not offered
+      ip_family: both                          # IPv4 and IPv6 apart; or ipv4 / ipv6
+
   - id: panel
     name: Remnawave panel
     group: Infrastructure

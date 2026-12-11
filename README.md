@@ -41,6 +41,7 @@ UptimeForge runs real checks **from many networks at once** — your home ISP, d
 - **Subscriptions as checks** — point it at a canary user's subscription (Remnawave, Marzban, 3x-ui…); every config becomes a check.
 - **MTProto proxies end to end** — connects through the proxy as a Telegram client does: `resPQ` from the DC, an auth key made with it (Diffie–Hellman with Telegram's RSA key), then a pong to an encrypted ping in an MTProto 2.0 session. The key is kept for 6 hours, as clients keep theirs.
 - **Every Uptime Kuma check type** — HTTP(S), TCP, ping, DNS, TLS, databases, brokers, push, Docker, systemd and more.
+- **Gemini on every node** — asks Google which country it places each node in (the region ipregion.sh shows on its *Google* line) every 15 minutes, IPv4 and IPv6 apart, and alerts when a node turns "Russian" for Google. [More](#-google-region-and-gemini)
 - **Config checker** — paste a link and run it from any probes right now.
 
 </td>
@@ -103,6 +104,18 @@ The script runs the agent in a locked-down Docker container (host network, read-
 - **Silent when offline.** A checker going offline or losing internet raises no alert: volunteers switch machines off. Its rows drop out of verdicts like any silent probe.
 
 Run a config from any point with *Config checker*; the secrets rule applies there too (an untrusted point answers "needs a trusted agent").
+
+## 🧭 Google region and Gemini
+
+Google refreshes its geo data from time to time, and a node abroad can wake up "in Russia" as far as Google is concerned: Gemini then refuses its users while every other check is green. The **Google region (Gemini)** check catches that.
+
+- **What it asks.** The region field of Google's sign-in page (`accounts.google.com`), the same answer [ipregion.sh](https://github.com/vernette/ipregion) prints on its *Google* line (not YouTube's). About 200 KB per ask.
+- **Where it runs.** On the nodes themselves: each one asks about its own address. In *Checks → New check → Google region (Gemini)*, pick the servers abroad one by one under *Check from*: a server picked by name runs it even with probing off. Leave out the servers that really are in Russia. A virtual probe `via` a node's VPN link asks the way its users do (WARP for Google, routing rules and all).
+- **IPv4 and IPv6 apart.** Google often places the two addresses of one server in different countries, and Xray reaches Google over IPv6 when the server has it. *Addresses: IPv4 and IPv6* asks over each and fails on either; a server without IPv6 just shows `n/a` for it. Choose *IPv4 only* if your nodes send traffic out over IPv4.
+- **When it fails.** When the region is one of *Countries without Gemini*: by default `RU, BY, CN, IR, KP, CU, SY, AF`, from Google's list of supported countries (December 2026). `ZZ` (Google does not know) is not on it; add it if you want to hear about that too.
+- **Alert.** One card for the check, a line per node: *Google sees region RU (IPv6), no Gemini there*, with what helps: a new IP, a [geolocation correction request](https://support.google.com/websearch/workflow/9308722) to Google, or reaching Google through another server.
+- **Load.** Every 15 minutes by default (set your own interval). A node Google keeps placing in Russia is asked again on that interval, not every 20 seconds as a failed check usually is: the answer would be the same, and Google rate-limits.
+- **Right now.** *Tools → Config checker → Google region (Gemini)* runs it from any probes at once and shows `region_ipv4` / `region_ipv6` for each.
 
 ## 🔄 Agent auto-update
 

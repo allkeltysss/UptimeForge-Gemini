@@ -92,6 +92,72 @@ func res(id string, up bool) checks.Result {
 	return r
 }
 
+// A Google region check runs on the nodes it names even with probing off,
+// takes its type's 15-minute interval over the hub-wide default (an
+// explicit interval still wins), and its alert says which region Google
+// placed each node in.
+func TestGoogleRegionCheckOnNodes(t *testing.T) {
+	cfg := &Config{
+		DataDir:  t.TempDir(),
+		Defaults: Defaults{Interval: checks.Duration(30 * time.Second)},
+		Probes: []ProbeConfig{
+			{ID: "node-de", Token: "token-node-de-0123456789"},
+			{ID: "node-nl", Token: "token-node-nl-0123456789"},
+		},
+		Checks: []CheckConfig{
+			{Spec: checks.Spec{ID: "gemini", Type: "google-region"}, Probes: []string{"id=node-de", "id=node-nl"}},
+			{Spec: checks.Spec{ID: "gemini-5m", Type: "google-region", Interval: checks.Duration(5 * time.Minute)}, Probes: []string{"id=node-de"}},
+		},
+	}
+	if err := cfg.normalize(); err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{}
+	h.AddNotifier(rec)
+	h.mu.Lock()
+	for _, p := range h.probes {
+		p.online = true
+	}
+	h.rebuild()
+	if got := h.checks["gemini"].cfg.Interval.D(); got != 15*time.Minute {
+		t.Errorf("type default interval: %v", got)
+	}
+	if got := h.checks["gemini-5m"].cfg.Interval.D(); got != 5*time.Minute {
+		t.Errorf("explicit interval: %v", got)
+	}
+	if got := h.checks["gemini"].probes; !slices.Equal(got, []string{"node-de", "node-nl"}) {
+		t.Errorf("runs on %v, want both nodes although they do not probe", got)
+	}
+	a := h.assignmentFor(h.probes["node-nl"])
+	h.mu.Unlock()
+	if len(a.Checks) != 1 || a.Checks[0].ID != "gemini" || a.Checks[0].Interval.D() != 15*time.Minute {
+		t.Fatalf("node-nl assignment: %+v", a.Checks)
+	}
+
+	ru := func(err string) checks.Result {
+		return checks.Result{CheckID: "gemini", Status: checks.Down, Reason: "google_region", Error: err}
+	}
+	for range 2 { // retries = 2
+		h.Ingest("node-de", []checks.Result{ru("Google region RU (IPv6)")})
+		h.Ingest("node-nl", []checks.Result{ru("Google region RU (IPv4, IPv6)")})
+	}
+	ev := rec.find(model.EventOpen, "gemini")
+	if ev == nil || ev.Incident.Kind != model.KindDown || ev.Incident.Target != "accounts.google.com" {
+		t.Fatalf("want a down incident for both nodes: %+v", ev)
+	}
+	errs := map[string]string{}
+	for _, l := range ev.Incident.Lines {
+		errs[l.Probe] = l.Reason + ": " + l.Error
+	}
+	if errs["node-de"] != "google_region: Google region RU (IPv6)" || errs["node-nl"] != "google_region: Google region RU (IPv4, IPv6)" {
+		t.Fatalf("lines: %v", errs)
+	}
+}
+
 func TestProbeWithoutInternetCausesNoFalseAlarm(t *testing.T) {
 	h, rec := testHub(t)
 	for range 2 { // retries = 2

@@ -188,6 +188,11 @@ type Result struct {
 	// Text is what Spec.Keyword is matched against. It stays on the probe: a
 	// response body has no business in a result that is buffered and sent.
 	Text string `json:"-"`
+	// Settled marks a failure that a sooner run would only repeat: the far
+	// side answered, and the answer is the problem (Google placing the probe
+	// in a denied region, a rate limit). The runner keeps the check's own
+	// interval instead of retrying within seconds. It stays on the probe.
+	Settled bool `json:"-"`
 
 	// Age is seconds between measurement and sending, so the receiver can
 	// place buffered results in time without trusting the agent's clock.

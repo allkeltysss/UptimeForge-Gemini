@@ -26,6 +26,25 @@ func TestFirstDelay(t *testing.T) {
 	}
 }
 
+// A failure is retried within seconds so it is confirmed quickly, unless the
+// far side gave a settled answer that a sooner run would only repeat.
+func TestNextRun(t *testing.T) {
+	for _, c := range []struct {
+		res      checks.Result
+		interval time.Duration
+		want     time.Duration
+	}{
+		{checks.Result{Status: checks.Up}, 15 * time.Minute, 15 * time.Minute},
+		{checks.Result{Status: checks.Down}, 15 * time.Minute, MaxRetryInterval},
+		{checks.Result{Status: checks.Down}, 10 * time.Second, 10 * time.Second},
+		{checks.Result{Status: checks.Down, Settled: true}, 15 * time.Minute, 15 * time.Minute},
+	} {
+		if got := nextRun(c.res, c.interval); got != c.want {
+			t.Errorf("%+v every %v: next in %v, want %v", c.res, c.interval, got, c.want)
+		}
+	}
+}
+
 // Types the probe's owner denied are refused whatever the hub assigns, and
 // say so instead of going silent.
 func TestDeniedTypes(t *testing.T) {

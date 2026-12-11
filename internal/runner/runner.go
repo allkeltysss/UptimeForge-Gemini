@@ -176,8 +176,6 @@ func (r *Runner) loop(ctx context.Context, j *job) {
 	if interval <= 0 {
 		interval = checks.DefaultInterval
 	}
-	retry := min(interval, MaxRetryInterval)
-
 	delay := firstDelay(interval)
 	var seq int
 	var escalated bool
@@ -209,12 +207,19 @@ func (r *Runner) loop(ctx context.Context, j *job) {
 		}
 		r.out(res)
 
-		next := interval
-		if res.Status == checks.Down {
-			next = retry
-		}
-		delay = max(next-time.Since(start), time.Second)
+		delay = max(nextRun(res, interval)-time.Since(start), time.Second)
 	}
+}
+
+// nextRun is how long after a run's start the check runs again: its interval,
+// or sooner after a failure so it is confirmed in seconds. A settled failure
+// (the far side answered, and would answer the same) keeps the interval:
+// asking Google for its region every 20 seconds would not change it.
+func nextRun(res checks.Result, interval time.Duration) time.Duration {
+	if res.Status == checks.Down && !res.Settled {
+		return min(interval, MaxRetryInterval)
+	}
+	return interval
 }
 
 // RunOnce runs a check immediately through this probe's dialer, outside the

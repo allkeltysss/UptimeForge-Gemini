@@ -101,6 +101,8 @@ export interface CatalogField {
 }
 export interface CatalogEntry {
   type: string; preset?: string; category: string; fields?: CatalogField[]; keyword?: boolean; hub_only?: boolean; needs?: string;
+  /** The type's own default interval ("15m0s"); absent: the hub-wide one. */
+  interval?: string;
 }
 
 export interface TelegramRoute { off?: boolean; chat_id?: number; topic?: number; silent?: boolean }
