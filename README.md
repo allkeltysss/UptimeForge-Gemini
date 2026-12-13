@@ -41,7 +41,7 @@ UptimeForge runs real checks **from many networks at once** — your home ISP, d
 - **Subscriptions as checks** — point it at a canary user's subscription (Remnawave, Marzban, 3x-ui…); every config becomes a check.
 - **MTProto proxies end to end** — connects through the proxy as a Telegram client does: `resPQ` from the DC, an auth key made with it (Diffie–Hellman with Telegram's RSA key), then a pong to an encrypted ping in an MTProto 2.0 session. The key is kept for 6 hours, as clients keep theirs.
 - **Every Uptime Kuma check type** — HTTP(S), TCP, ping, DNS, TLS, databases, brokers, push, Docker, systemd and more.
-- **Gemini on every node** — asks Google which country it places each node in (the region ipregion.sh shows on its *Google* line) every 15 minutes, over IPv4 from each exit IP you list per server, and alerts when a node turns "Russian" for Google. [More](#-google-region-and-gemini)
+- **Gemini on every node** — asks Google which country it places each node in (the region ipregion.sh shows on its *Google* line) over IPv4 from each exit IP you list per server, and alerts when a node turns "Russian" for Google. [More](#-google-region-and-gemini)
 - **Config checker** — paste a link and run it from any probes right now.
 
 </td>
@@ -114,7 +114,7 @@ Google refreshes its geo data from time to time, and a node abroad can wake up "
 - **IPv4, from every exit IP.** It asks over IPv4 only. A node with several addresses that sends its users out from more than one: list them under *Servers → server settings → Exit IPs (IPv4)* (or `exit_ips` in the config), and the check asks Google from each one, binding to it as the source address, and fails if Google places any of them in a country without Gemini. With none listed it asks from the default route. Each node gets only its own list; an address the server does not have is reported as *not an address of this server*. Up to 16 per server.
 - **When it fails.** When the region is one of *Countries without Gemini*: by default `RU, BY, CN, IR, KP, CU, SY, AF`, from Google's list of supported countries (December 2026). `ZZ` (Google does not know) is not on it; add it if you want to hear about that too.
 - **Alert.** One card for the check, a line per node: *Google sees region RU (203.0.113.11), no Gemini there*, with what helps: a new IP, a [geolocation correction request](https://support.google.com/websearch/workflow/9308722) to Google, or reaching Google through another server.
-- **Load.** Every 15 minutes by default (set your own interval). A node Google keeps placing in Russia is asked again on that interval, not every 20 seconds as a failed check usually is: the answer would be the same, and Google rate-limits.
+- **Load.** The interval is set in the check (*Schedule and alerting → Interval*); left empty, it is longer than for other checks, since Google rate-limits. A node Google keeps placing in Russia is asked again on that interval, not every 20 seconds as a failed check usually is: the answer would be the same.
 - **Right now.** *Tools → Config checker → Google region (Gemini)* runs it from any probes at once and shows the region for each probe, per exit IP when it has them.
 
 ## 🔄 Agent auto-update

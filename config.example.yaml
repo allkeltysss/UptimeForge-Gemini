@@ -136,8 +136,8 @@ checks:
   # IPv4 only. Each server asks about its own address, or about each of its
   # exit_ips, so name the servers abroad by id (that works with probing off;
   # never the RU ones, Google is right about them). A virtual probe `via` a
-  # node's VPN link asks the way its users do. Every 15 minutes unless
-  # `interval` says otherwise.
+  # node's VPN link asks the way its users do. Set `interval` as you like;
+  # without it the check runs less often than others, as Google rate-limits.
   - id: gemini
     name: Gemini on the nodes
     group: VPN nodes
