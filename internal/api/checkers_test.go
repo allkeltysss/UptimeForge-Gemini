@@ -273,7 +273,7 @@ func TestJoinScript(t *testing.T) {
 	for _, want := range []string{
 		"default_hub='http://hub.example.com'", "get.docker.com", "compose.yml", "mem_limit: 256m", "cpus: 0.5",
 		"read_only: true", "cap_drop", "network_mode: host", "restart: unless-stopped", "no-new-privileges",
-		":/state", "UF_STATE_DIR", "UF_JOIN", "/install.sh", "up -d", "pull", "UF_INSECURE", "set -eu", agentImageFor(version.Version),
+		":/state", "UF_STATE_DIR", "UF_JOIN", "/install.sh", "up -d", "pull", "UF_INSECURE", "set -eu", agentImageFor(version.Version, ""),
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("script lacks %q", want)

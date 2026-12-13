@@ -156,9 +156,13 @@ type Install struct {
 	Warning string `json:"warning,omitempty"`
 }
 
-// agentImageFor is the agent image a hub of this version installs: its own
-// release, so hub and agents stay in step; a development build takes latest.
-func agentImageFor(v string) string {
+// agentImageFor is the agent image a hub of version v installs: custom
+// (UF_AGENT_IMAGE, or the one a fork's build sets) as is; otherwise its own
+// release, so hub and agents stay in step, and latest for a development build.
+func agentImageFor(v, custom string) string {
+	if custom != "" {
+		return custom
+	}
 	if releaseVersion.MatchString(v) {
 		return "intoxxx/uptimeforge-agent:" + v
 	}
@@ -166,6 +170,19 @@ func agentImageFor(v string) string {
 }
 
 var releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$`)
+
+// imageRef is what CheckAgentImage lets into the install commands: an image
+// reference with nothing a shell or the compose file would read otherwise.
+var imageRef = regexp.MustCompile(`^([a-z0-9][a-z0-9.-]*(:[0-9]+)?/)?[a-z0-9][a-z0-9._/-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$`)
+
+// CheckAgentImage refuses an agent image (UF_AGENT_IMAGE) that is not a
+// plain image reference: it goes into compose files and shell commands.
+func CheckAgentImage(ref string) error {
+	if ref != "" && !imageRef.MatchString(ref) {
+		return fmt.Errorf("UF_AGENT_IMAGE %q is not an image reference such as ghcr.io/owner/uptimeforge-agent:latest", ref)
+	}
+	return nil
+}
 
 // ReleasesURL is where the GitHub releases of UptimeForge are: the installer
 // downloads an agent from $ReleasesURL/v<hub version>/ when the hub has none.
@@ -176,7 +193,7 @@ const ReleasesURL = "https://github.com/wh3r3ar3you/uptimeforge/releases/downloa
 // and listens on no ports), without privileges and with bounded resources.
 // The launcher keeps the updates it installs in the /state volume, the one
 // writable place, so they outlive the container.
-func composeFile(hubURL, token string) string {
+func composeFile(image, hubURL, token string) string {
 	return fmt.Sprintf(`services:
   uptimeforge-agent:
     image: %s
@@ -197,7 +214,7 @@ func composeFile(hubURL, token string) string {
       - uptimeforge-agent-state:/state
 volumes:
   uptimeforge-agent-state:
-`, agentImageFor(version.Version), strconv.Quote(hubURL), strconv.Quote(token))
+`, image, strconv.Quote(hubURL), strconv.Quote(token))
 }
 
 func (s *Server) install(r *http.Request, token string) *Install {
@@ -229,7 +246,8 @@ func (s *Server) installFor(hubURL, token string) *Install {
 }
 
 func (s *Server) installCommands(hubURL, token string) *Install {
-	compose := composeFile(hubURL, token)
+	image := agentImageFor(version.Version, s.agentImage)
+	compose := composeFile(image, hubURL, token)
 	return &Install{
 		Token:      token,
 		Compose:    compose,
@@ -237,7 +255,7 @@ func (s *Server) installCommands(hubURL, token string) *Install {
 		Script: fmt.Sprintf("curl -fsSL %s | sudo UF_HUB=%s UF_TOKEN=%s sh",
 			shellWord(hubURL+"/install.sh"), shellWord(hubURL), shellWord(token)),
 		Docker: pingPrefix + fmt.Sprintf("docker run -d --name uptimeforge-agent --restart unless-stopped --network host -v uptimeforge-agent-state:/state -e UF_HUB=%s -e UF_TOKEN=%s %s",
-			shellWord(hubURL), shellWord(token), agentImageFor(version.Version)),
+			shellWord(hubURL), shellWord(token), image),
 		Binary: fmt.Sprintf("uptimeforge-agent --hub %s --token %s", shellWord(hubURL), shellWord(token)),
 	}
 }

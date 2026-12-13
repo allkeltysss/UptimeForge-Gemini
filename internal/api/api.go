@@ -33,6 +33,7 @@ type Server struct {
 	joinLimit     *limiter // invite exchanges per address
 	trust         trust    // which proxies' X-Forwarded-* count
 	metricsToken  string
+	agentImage    string    // Options.AgentImage
 	agentSums     agentSums // sha256 of the agent binaries, for checksums.txt
 	rollout       rolloutControl
 
@@ -61,12 +62,16 @@ type Options struct {
 	// Empty: /metrics answers only loopback and private addresses, and
 	// nothing that came through a reverse proxy.
 	MetricsToken string
+	// AgentImage (UF_AGENT_IMAGE, see CheckAgentImage) is the agent image
+	// the Docker install commands run. Empty: the upstream image of the
+	// hub's version (agentImageFor).
+	AgentImage string
 }
 
 func New(a *app.App, opt Options) *Server {
 	s := &Server{app: a, log: a.Log, ui: opt.UI, agentDir: opt.AgentDir, limiter: newLimiter(10, time.Minute),
 		setupToken: opt.SetupToken, setupLimit: newLimiter(10, time.Minute), userLimit: newLimiter(10, 5*time.Minute), bearerLimit: newLimiter(10, time.Minute), apiTokenLimit: newLimiter(10, time.Minute),
-		joinLimit: newLimiter(10, time.Minute), trust: newTrust(opt.TrustedProxies), metricsToken: opt.MetricsToken, rollout: a.Hub,
+		joinLimit: newLimiter(10, time.Minute), trust: newTrust(opt.TrustedProxies), metricsToken: opt.MetricsToken, agentImage: opt.AgentImage, rollout: a.Hub,
 		resolve: defaultResolve, apiLimits: newTokenLimiter()}
 	if opt.AgentDir != "" {
 		// What the hub can hand its agents decides whether it rolls out at

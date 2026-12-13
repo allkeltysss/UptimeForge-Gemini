@@ -571,5 +571,5 @@ func (s *Server) joinScript(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 	w.Write([]byte(strings.NewReplacer("__HUB_URL__", shellQuote(hub),
-		"__IMAGE__", shellQuote(agentImageFor(version.Version))).Replace(joinScriptText)))
+		"__IMAGE__", shellQuote(agentImageFor(version.Version, s.agentImage))).Replace(joinScriptText)))
 }

@@ -894,17 +894,53 @@ func TestReportPreviewEndpoint(t *testing.T) {
 }
 
 // A release hub installs the agent image of its own version; a dev build
-// takes the latest.
+// takes the latest; a custom image (a fork's, UF_AGENT_IMAGE) wins over both.
 func TestAgentImageFollowsHubVersion(t *testing.T) {
-	if got := agentImageFor("0.1.0"); got != "intoxxx/uptimeforge-agent:0.1.0" {
+	if got := agentImageFor("0.1.0", ""); got != "intoxxx/uptimeforge-agent:0.1.0" {
 		t.Fatalf("release: %q", got)
 	}
-	if got := agentImageFor("0.1.0-rc1"); got != "intoxxx/uptimeforge-agent:0.1.0-rc1" {
+	if got := agentImageFor("0.1.0-rc1", ""); got != "intoxxx/uptimeforge-agent:0.1.0-rc1" {
 		t.Fatalf("rc: %q", got)
 	}
 	for _, v := range []string{"dev", "25e2505", "v0.1.0-3-gabc-dirty"} {
-		if got := agentImageFor(v); got != "intoxxx/uptimeforge-agent:latest" {
+		if got := agentImageFor(v, ""); got != "intoxxx/uptimeforge-agent:latest" {
 			t.Fatalf("%s: %q", v, got)
+		}
+	}
+	const fork = "ghcr.io/owner/uptimeforge-agent:latest"
+	for _, v := range []string{"0.1.0", "gemini-6380af6"} {
+		if got := agentImageFor(v, fork); got != fork {
+			t.Fatalf("custom on %s: %q", v, got)
+		}
+	}
+}
+
+// Every install command a hub with a custom agent image hands out runs that
+// image: compose, docker run and the checker join script.
+func TestInstallCommandsUseCustomAgentImage(t *testing.T) {
+	const fork = "ghcr.io/owner/uptimeforge-agent:latest"
+	in := (&Server{agentImage: fork}).installFor("https://hub.example.com", "tok-en_123")
+	if !strings.Contains(in.Compose, "image: "+fork+"\n") || !strings.Contains(in.ComposeCmd, "image: "+fork+"\n") {
+		t.Fatalf("compose: %s", in.Compose)
+	}
+	if !strings.HasSuffix(in.Docker, " "+fork) {
+		t.Fatalf("docker run: %s", in.Docker)
+	}
+	if strings.Contains(in.Compose+in.Docker, "intoxxx") {
+		t.Fatal("upstream image left in the commands")
+	}
+}
+
+func TestCheckAgentImage(t *testing.T) {
+	for _, ok := range []string{"", "ghcr.io/owner/uptimeforge-agent:latest", "ghcr.io/owner/uptimeforge-agent:gemini-6380af6",
+		"registry.example.com:5000/uf/agent:1.0", "owner/agent", "ghcr.io/owner/agent@sha256:" + strings.Repeat("a", 64)} {
+		if err := CheckAgentImage(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"ghcr.io/owner/agent latest", "ghcr.io/owner/agent;rm -rf /", "Owner/agent", "agent\nimage: x", "'agent'", "-agent"} {
+		if err := CheckAgentImage(bad); err == nil {
+			t.Errorf("%q accepted", bad)
 		}
 	}
 }
