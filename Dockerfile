@@ -13,9 +13,13 @@ RUN go mod download
 COPY . .
 COPY --from=web /web/dist ./web/dist
 ARG VERSION=dev
+# AGENT_IMAGE is the agent image the hub's install commands run, with its tag
+# (a fork's own, e.g. ghcr.io/owner/uptimeforge-agent:latest); empty: the
+# upstream image of VERSION. UF_AGENT_IMAGE overrides it at run time.
+ARG AGENT_IMAGE=
 ARG TARGETOS TARGETARCH
 ENV CGO_ENABLED=0
-RUN LDFLAGS="-s -w -X github.com/wh3r3ar3you/uptimeforge/internal/version.Version=${VERSION}" && \
+RUN LDFLAGS="-s -w -X github.com/wh3r3ar3you/uptimeforge/internal/version.Version=${VERSION} -X github.com/wh3r3ar3you/uptimeforge/internal/version.AgentImage=${AGENT_IMAGE}" && \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "$LDFLAGS" -o /out/uptimeforge-hub ./cmd/uptimeforge-hub && \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "$LDFLAGS" -o /out/uptimeforge-agent ./cmd/uptimeforge-agent && \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "$LDFLAGS" -o /out/uptimeforge-status ./cmd/uptimeforge-status

@@ -22,6 +22,23 @@
 
 </div>
 
+## 🍴 Этот форк
+
+Форк [UptimeForge](https://github.com/wh3r3ar3you/UptimeForge) с проверкой [«Регион Google (Gemini)»](#-регион-google-и-gemini). Образы собирает GitHub Actions при каждом слиянии в `main` ([images.yml](.github/workflows/images.yml)) и публикует в ghcr.io:
+
+| | Образ |
+|---|---|
+| Хаб | `ghcr.io/allkeltysss/uptimeforge-hub:latest` |
+| Агент | `ghcr.io/allkeltysss/uptimeforge-agent:latest` |
+
+У каждой сборки есть и тег `gemini-<коммит>`, если нужно закрепить версию.
+
+- **Хаб** ставится и обновляется как в оригинале: `docker-compose.yml` здесь уже указывает на образ форка. Обновление: `docker compose pull && docker compose up -d`.
+- **Новая нода** — как в оригинале: команды установки в интерфейсе хаба (compose, `docker run`, скрипт агента проверок) ставят агента форка.
+- **Обновление нод.** Сами агенты не обновляются: обновления подписаны ключом апстрима, а у форка его нет (раздел [Автообновление агентов](#-автообновление-агентов) к форку не относится). На каждой ноде: `cd /opt/uptimeforge-agent && docker compose pull && docker compose up -d` — удобно одним сниппетом на все ноды. Агент, поставленный скриптом (systemd), берёт бинарник у хаба: повторите команду установки.
+- **Переход с образов апстрима.** На хабе поменяйте `image:` на `ghcr.io/allkeltysss/uptimeforge-hub:latest`; на нодах: `cd /opt/uptimeforge-agent && sed -i 's|image: .*uptimeforge-agent.*|image: ghcr.io/allkeltysss/uptimeforge-agent:latest|' compose.yml && docker compose pull && docker compose up -d`.
+- **Другой образ агента** в командах установки задаёт `UF_AGENT_IMAGE` в `.env` хаба.
+
 ## 💡 Зачем
 
 Мониторинг серверов (Beszel, Zabbix) показывает, что нода жива. Аптайм-мониторы (Uptime Kuma) пингуют её из одной точки. Ни то ни другое не отвечает на вопрос, с которым просыпается VPN-оператор:
@@ -240,6 +257,7 @@ docker compose exec postgres pg_dump -U uptimeforge -Fc uptimeforge > uptimeforg
 | `UF_PUBLIC_URL` | | внешний адрес хаба для ссылок в тревогах и команд установки |
 | `UF_SETUP_TOKEN` | пишется в лог | нужен, чтобы создать первого админа |
 | `UF_ADMIN_TOKEN` | | bearer-токен для скриптов, работающих с API; не короче 32 символов |
+| `UF_AGENT_IMAGE` | вшит в образ | образ агента в Docker-командах установки, с тегом; в образы этого форка вшит `ghcr.io/allkeltysss/uptimeforge-agent:latest`, в образы апстрима — образ их версии |
 | `UF_METRICS_TOKEN` | | bearer-токен для `/metrics`; без него `/metrics` отвечает только loopback и приватным адресам без прокси между |
 | `UF_TRUSTED_PROXIES` | loopback и приватные сети | IP и CIDR, чьим заголовкам `X-Forwarded-*` верить; `none` — не верить никому |
 | `UF_CONFIG` | | необязательный файл с конфигурацией |
