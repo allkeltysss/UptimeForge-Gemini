@@ -64,7 +64,7 @@ const L = {
   },
 };
 
-const intervals = ['20s', '30s', '1m', '2m', '5m', '10m', '30m', '1h'];
+const intervals = ['20s', '30s', '1m', '2m', '5m', '10m', '15m', '30m', '1h'];
 const timeouts = ['5s', '10s', '15s', '25s', '45s'];
 const refreshes = ['5m', '10m', '30m', '1h'];
 /**
@@ -332,7 +332,7 @@ export function CheckForm({ initial, opened, onClose }: { initial?: CheckConfig;
                   )}
                 </Stack>
                 <Group grow>
-                  <Select label={t('interval')} data={durationOptions(intervals, d.interval)} placeholder="1m" value={compactDuration(d.interval) || null} onChange={(v) => set({ interval: v ?? undefined })} clearable />
+                  <Select label={t('interval')} data={durationOptions(intervals, d.interval)} placeholder={compactDuration(info?.interval) || '1m'} value={compactDuration(d.interval) || null} onChange={(v) => set({ interval: v ?? undefined })} clearable />
                   <Select label={t('timeout')} data={durationOptions(timeouts, d.timeout)} placeholder={d.type === 'xray' ? '25s' : '15s'} value={compactDuration(d.timeout) || null} onChange={(v) => set({ timeout: v ?? undefined })} clearable />
                 </Group>
                 <Group grow>

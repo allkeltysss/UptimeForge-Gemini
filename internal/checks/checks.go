@@ -188,6 +188,11 @@ type Result struct {
 	// Text is what Spec.Keyword is matched against. It stays on the probe: a
 	// response body has no business in a result that is buffered and sent.
 	Text string `json:"-"`
+	// Settled marks a failure that a sooner run would only repeat: the far
+	// side answered, and the answer is the problem (Google placing the probe
+	// in a denied region, a rate limit). The runner keeps the check's own
+	// interval instead of retrying within seconds. It stays on the probe.
+	Settled bool `json:"-"`
 
 	// Age is seconds between measurement and sending, so the receiver can
 	// place buffered results in time without trusting the agent's clock.
@@ -213,6 +218,11 @@ type Env struct {
 	// Public marks a run for the public Checks API: it may connect to public
 	// addresses only (see publicdial.go).
 	Public bool
+	// ExitIPs are the addresses this server sends its users' traffic from
+	// (the hub's ProbeConfig.ExitIPs). A check about the server's own
+	// address, google-region, asks from each of them; empty: from the
+	// default route.
+	ExitIPs []netip.Addr
 	// Deny is what a public run on this probe must not reach beyond the
 	// machine's own interfaces, which are added at every run: the probe's
 	// public addresses as services and the hub see them, the operator's

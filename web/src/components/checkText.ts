@@ -26,6 +26,8 @@ export const checkText = {
     'd_real-browser': 'Открывает страницу в Chromium со всеми скриптами. На пробе должен быть установлен Chromium',
     t_globalping: 'Globalping',
     d_globalping: 'Проверяет ping, HTTP или DNS с публичных проб сети Globalping по всему миру',
+    't_google-region': 'Регион Google (Gemini)',
+    'd_google-region': 'Узнаёт, к какой стране Google относит IPv4-адрес пробы, и падает, если там не работает Gemini. Выбирайте сами ноды; несколько IP выхода задаются в настройках сервера',
 
     t_tcp: 'TCP-порт',
     d_tcp: 'Проверяет, что порт принимает соединения',
@@ -161,6 +163,8 @@ export const checkText = {
 
     f_max_offset: 'Допустимое расхождение часов (мс)',
     h_max_offset: 'Пусто: не следить',
+    f_deny_regions: 'Страны без Gemini',
+    h_deny_regions: 'Коды стран через запятую: проверка падает, если Google относит к одной из них адрес пробы или любой из её IP выхода. ZZ значит, что Google страну не знает',
     f_smtp_security: 'Шифрование',
     f_transport: 'Транспорт',
     f_secret: 'Общий секрет',
@@ -234,6 +238,8 @@ export const checkText = {
     'd_real-browser': 'Opens the page in Chromium with all its scripts. The probe needs Chromium installed',
     t_globalping: 'Globalping',
     d_globalping: 'Runs ping, HTTP or DNS from the public Globalping probes around the world',
+    't_google-region': 'Google region (Gemini)',
+    'd_google-region': 'Asks Google which country it places the probe’s IPv4 address in and fails where Gemini is not offered. Pick the nodes themselves; several exit IPs are set in the server settings',
 
     t_tcp: 'TCP port',
     d_tcp: 'Checks that the port accepts connections',
@@ -369,6 +375,8 @@ export const checkText = {
 
     f_max_offset: 'Allowed clock offset (ms)',
     h_max_offset: 'Empty: do not watch',
+    f_deny_regions: 'Countries without Gemini',
+    h_deny_regions: 'Country codes, comma-separated: the check fails when Google places the probe, or any of its exit IPs, in one of them. ZZ means Google does not know the country',
     f_smtp_security: 'Encryption',
     f_transport: 'Transport',
     f_secret: 'Shared secret',

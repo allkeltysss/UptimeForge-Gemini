@@ -37,6 +37,10 @@ type TypeInfo struct {
 	Keyword  bool    `json:"keyword,omitempty"`
 	HubOnly  bool    `json:"hub_only,omitempty"`
 	Needs    string  `json:"needs,omitempty"` // docker, chromium, systemd, pm2, tailscale, icmp: what the probe must have
+	// Interval is the type's own default interval, for a type that asks a
+	// third party and has no business doing it every minute (zero: the
+	// hub's default). A check's own interval still wins.
+	Interval Duration `json:"interval,omitempty"`
 
 	target   func(map[string]string) string
 	validate func(params) error

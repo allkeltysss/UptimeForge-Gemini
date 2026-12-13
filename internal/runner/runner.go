@@ -41,6 +41,7 @@ type Runner struct {
 	// viaErr is why via could not be started; nil when it runs or is unset.
 	viaErr error
 	deny   map[string]bool // check types refused on this probe
+	exit   []netip.Addr    // the server's exit IPs (proto.Assign.ExitIPs)
 }
 
 type job struct {
@@ -63,6 +64,7 @@ func (r *Runner) Apply(a proto.Assign) error {
 	if a.Concurrency > 0 && a.Concurrency != cap(r.sem) {
 		r.sem = make(chan struct{}, a.Concurrency)
 	}
+	r.exit = exitIPs(a.ExitIPs)
 	// A broken upstream proxy still gets the checks applied: they report down
 	// with reason "via" instead of the probe going silent. The error is
 	// returned once, when the proxy changes, for the caller to log.
@@ -176,8 +178,6 @@ func (r *Runner) loop(ctx context.Context, j *job) {
 	if interval <= 0 {
 		interval = checks.DefaultInterval
 	}
-	retry := min(interval, MaxRetryInterval)
-
 	delay := firstDelay(interval)
 	var seq int
 	var escalated bool
@@ -189,7 +189,7 @@ func (r *Runner) loop(ctx context.Context, j *job) {
 		}
 
 		r.mu.Lock()
-		sem, dial, via, viaErr, deny := r.sem, r.dial, r.via, r.viaErr, r.deny
+		sem, dial, via, viaErr, deny, exit := r.sem, r.dial, r.via, r.viaErr, r.deny, r.exit
 		r.mu.Unlock()
 
 		select {
@@ -198,7 +198,7 @@ func (r *Runner) loop(ctx context.Context, j *job) {
 			return
 		}
 		start := time.Now()
-		res := r.run(ctx, &j.spec, &checks.Env{Dial: dial, Via: via, ViaErr: viaErr, Seq: seq, Escalated: escalated}, deny)
+		res := r.run(ctx, &j.spec, &checks.Env{Dial: dial, Via: via, ViaErr: viaErr, Seq: seq, Escalated: escalated, ExitIPs: exit}, deny)
 		<-sem
 		if ctx.Err() != nil {
 			return
@@ -209,12 +209,19 @@ func (r *Runner) loop(ctx context.Context, j *job) {
 		}
 		r.out(res)
 
-		next := interval
-		if res.Status == checks.Down {
-			next = retry
-		}
-		delay = max(next-time.Since(start), time.Second)
+		delay = max(nextRun(res, interval)-time.Since(start), time.Second)
 	}
+}
+
+// nextRun is how long after a run's start the check runs again: its interval,
+// or sooner after a failure so it is confirmed in seconds. A settled failure
+// (the far side answered, and would answer the same) keeps the interval:
+// asking Google for its region every 20 seconds would not change it.
+func nextRun(res checks.Result, interval time.Duration) time.Duration {
+	if res.Status == checks.Down && !res.Settled {
+		return min(interval, MaxRetryInterval)
+	}
+	return interval
 }
 
 // RunOnce runs a check immediately through this probe's dialer, outside the
@@ -223,9 +230,21 @@ func (r *Runner) loop(ctx context.Context, j *job) {
 // checks.Env.Public.
 func (r *Runner) RunOnce(ctx context.Context, s checks.Spec, public bool) checks.Result {
 	r.mu.Lock()
-	dial, via, viaErr, deny := r.dial, r.via, r.viaErr, r.deny
+	dial, via, viaErr, deny, exit := r.dial, r.via, r.viaErr, r.deny, r.exit
 	r.mu.Unlock()
-	return r.run(ctx, &s, &checks.Env{Dial: dial, Via: via, ViaErr: viaErr, Public: public}, deny)
+	return r.run(ctx, &s, &checks.Env{Dial: dial, Via: via, ViaErr: viaErr, Public: public, ExitIPs: exit}, deny)
+}
+
+// exitIPs reads the assignment's exit IPs. The hub validated them; an
+// address this agent cannot read is skipped rather than asked from.
+func exitIPs(list []string) []netip.Addr {
+	var out []netip.Addr
+	for _, s := range list {
+		if a, err := netip.ParseAddr(s); err == nil && a.Unmap().Is4() {
+			out = append(out, a.Unmap())
+		}
+	}
+	return out
 }
 
 // RunPublic is RunOnce for a public run that also must not reach deny (the

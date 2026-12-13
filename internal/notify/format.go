@@ -88,6 +88,8 @@ var texts = map[string]dict{
 		"why_never":        "Агент ещё ни разу не подключался.",
 		"why_no_net":       "У пробы пропал интернет, её проверки не учитываются.",
 		"why_subscription": "Хаб не может скачать подписку.",
+		"why_google_region": "Google относит адрес к стране, где Gemini не работает: у клиентов этой ноды его нет. " +
+			"Помогут другой IP, заявка в Google на исправление геолокации или выход в Google через другой сервер.",
 
 		"since": "с %s · %s", "was": "Было: %s · %s", "span": "%s → %s · %s", "test": "🔔 Тест: так придёт «%s»",
 		"ack": "✅ Принял: %s", "muted": "🔕 Заглушено до %s · %s", "removed": "🗑 Проверка удалена из конфигурации",
@@ -108,7 +110,7 @@ var texts = map[string]dict{
 		"r_http_status": "ответ %s", "r_dns_mismatch": "подмена DNS", "r_egress": "не тот IP выхода",
 		"r_cert_expiring": "сертификат скоро истечёт", "r_config": "ошибка конфигурации", "r_error": "ошибка",
 		"r_faketls":     "неверный секрет, не MTProxy или сбиты часы пробы",
-		"r_unavailable": "недоступно на этой пробе", "r_auth": "неверные учётные данные", "r_query": "ошибка запроса", "r_bad_response": "неожиданный ответ", "r_not_found": "не найдено", "r_redirects": "слишком много редиректов", "r_value_mismatch": "значение не совпало", "r_grpc_status": "ошибка gRPC", "r_sip_status": "ответ SIP не 2xx", "r_ntp_offset": "часы расходятся", "r_unhealthy": "сервис сообщает о проблеме", "r_not_running": "не запущено", "r_no_message": "нет сообщений в топике", "r_host_key": "ключ сервера не совпал", "r_rate_limited": "исчерпан лимит API", "r_remote_failed": "ошибка на удалённой пробе", "r_push_down": "задача сообщила об ошибке", "r_no_heartbeat": "нет сигнала", "r_manual_down": "отключено вручную",
+		"r_unavailable": "недоступно на этой пробе", "r_auth": "неверные учётные данные", "r_query": "ошибка запроса", "r_bad_response": "неожиданный ответ", "r_not_found": "не найдено", "r_redirects": "слишком много редиректов", "r_value_mismatch": "значение не совпало", "r_grpc_status": "ошибка gRPC", "r_sip_status": "ответ SIP не 2xx", "r_ntp_offset": "часы расходятся", "r_google_region": "Google видит регион %s, Gemini недоступен", "r_unhealthy": "сервис сообщает о проблеме", "r_not_running": "не запущено", "r_no_message": "нет сообщений в топике", "r_host_key": "ключ сервера не совпал", "r_rate_limited": "исчерпан лимит API", "r_remote_failed": "ошибка на удалённой пробе", "r_push_down": "задача сообщила об ошибке", "r_no_heartbeat": "нет сигнала", "r_manual_down": "отключено вручную",
 		"r_via": "сломан upstream-прокси пробы", "r_egress_unknown": "не удалось определить IP выхода", "r_panic": "проверка аварийно завершилась", "r_subscription": "подписка недоступна",
 
 		"d": "д", "h": "ч", "m": "мин", "s": "с", "under_min": "меньше минуты",
@@ -173,6 +175,8 @@ var texts = map[string]dict{
 		"why_never":        "The agent has never connected.",
 		"why_no_net":       "The probe lost internet, its checks do not count.",
 		"why_subscription": "The hub can't download the subscription.",
+		"why_google_region": "Google places the address in a country without Gemini: this node's clients cannot use it. " +
+			"A new IP, a geolocation correction request to Google, or reaching Google through another server helps.",
 
 		"since": "since %s · %s", "was": "Was: %s · %s", "span": "%s → %s · %s", "test": "🔔 Test: this is how \"%s\" arrives",
 		"ack": "✅ Acknowledged by %s", "muted": "🔕 Muted until %s · %s", "removed": "🗑 Check removed from config",
@@ -193,7 +197,7 @@ var texts = map[string]dict{
 		"r_http_status": "answered %s", "r_dns_mismatch": "DNS spoofing", "r_egress": "wrong exit IP",
 		"r_cert_expiring": "certificate expires soon", "r_config": "config error", "r_error": "error",
 		"r_faketls":     "wrong secret, not an MTProxy, or the probe's clock is off",
-		"r_unavailable": "not available on this probe", "r_auth": "wrong credentials", "r_query": "query failed", "r_bad_response": "unexpected response", "r_not_found": "not found", "r_redirects": "too many redirects", "r_value_mismatch": "value mismatch", "r_grpc_status": "gRPC error", "r_sip_status": "SIP answer is not 2xx", "r_ntp_offset": "clock offset too large", "r_unhealthy": "service reports a problem", "r_not_running": "not running", "r_no_message": "no message on the topic", "r_host_key": "server key mismatch", "r_rate_limited": "API limit reached", "r_remote_failed": "failed on the remote probe", "r_push_down": "the job reported a failure", "r_no_heartbeat": "no heartbeat", "r_manual_down": "set to down by hand",
+		"r_unavailable": "not available on this probe", "r_auth": "wrong credentials", "r_query": "query failed", "r_bad_response": "unexpected response", "r_not_found": "not found", "r_redirects": "too many redirects", "r_value_mismatch": "value mismatch", "r_grpc_status": "gRPC error", "r_sip_status": "SIP answer is not 2xx", "r_ntp_offset": "clock offset too large", "r_google_region": "Google sees region %s, no Gemini there", "r_unhealthy": "service reports a problem", "r_not_running": "not running", "r_no_message": "no message on the topic", "r_host_key": "server key mismatch", "r_rate_limited": "API limit reached", "r_remote_failed": "failed on the remote probe", "r_push_down": "the job reported a failure", "r_no_heartbeat": "no heartbeat", "r_manual_down": "set to down by hand",
 		"r_via": "probe's upstream proxy is broken", "r_egress_unknown": "exit IP could not be determined", "r_panic": "the check crashed", "r_subscription": "subscription unavailable",
 
 		"d": "d", "h": "h", "m": "m", "s": "s", "under_min": "under a minute",
@@ -310,6 +314,8 @@ func (f *Formatter) reason(l model.ProbeLine) string {
 		return f.t("r_stalled", xray.HumanBytes(l.Bytes))
 	case "http_status": // the error is "HTTP 503"
 		return f.t("r_http_status", short(strings.TrimPrefix(l.Error, "HTTP "), 40))
+	case "google_region": // the error is "Google region RU (IPv6)"
+		return f.t("r_google_region", short(strings.TrimPrefix(l.Error, "Google region "), 40))
 	}
 	if _, known := texts["en"]["r_"+l.Reason]; known {
 		r := f.t("r_" + l.Reason)
@@ -441,6 +447,11 @@ func (f *Formatter) why(inc *model.Incident) string {
 		s = f.t("why_blocked", strings.ToUpper(inc.Region))
 	case model.KindPartial:
 		s = f.t("why_partial")
+	}
+	if all("google_region") {
+		// Each node asks about itself: "blocked" or "only one probe"
+		// would explain nothing here.
+		return f.t("why_google_region")
 	}
 	if inc.Kind == model.KindBlocked || inc.Kind == model.KindPartial {
 		switch {

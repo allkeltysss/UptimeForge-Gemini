@@ -171,6 +171,7 @@ func init() {
 var publicRefused = map[string]struct{}{
 	"docker": {}, "system-service": {}, "pm2": {}, "tailscale-ping": {}, // the checker's own machine or tailnet
 	"push": {}, "manual": {}, // no target
+	"google-region": {}, // its answer is about the checker's own address, not a target
 	// A browser follows whatever the page loads (redirects, subresources,
 	// script) through its own network stack, which no dial hook reaches.
 	"real-browser": {},

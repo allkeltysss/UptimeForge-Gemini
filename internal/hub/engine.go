@@ -148,6 +148,8 @@ func (h *Hub) assignmentFor(p *probe) proto.Assign {
 	if p.cfg.Checker() {
 		a.Metrics = new(bool) // a checker's host is not ours to watch
 		a.LocalIP = true      // its home network is what it is labelled by
+	} else {
+		a.ExitIPs = p.cfg.ExitIPs
 	}
 	for _, id := range h.checkOrder {
 		ch := h.checks[id]

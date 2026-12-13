@@ -68,6 +68,10 @@ probes:
     token: ${UF_TOKEN_DE}
     probing: true
     labels: {country: de, kind: dc}
+    # The IPv4 addresses this server sends its users out from, when it has
+    # several: the google-region check asks Google from each one. Left out:
+    # from the default route. Not for `via` probes or checkers.
+    exit_ips: ["203.0.113.10", "203.0.113.11"]
 
   # The hub itself, from its own network (put the hub abroad: free control probe).
   - id: hub
@@ -125,6 +129,22 @@ checks:
     mtproto:
       link: ${UF_TG_PROXY_LINK}     # tg://proxy?… or https://t.me/proxy?…; or address + secret
       # dc: 2
+
+  # Which country Google places each node in (the region of its sign-in
+  # page, ipregion.sh's "Google" line). Google refreshes its geo data now and
+  # then and a node abroad can turn "Russian", where Gemini is not offered.
+  # IPv4 only. Each server asks about its own address, or about each of its
+  # exit_ips, so name the servers abroad by id (that works with probing off;
+  # never the RU ones, Google is right about them). A virtual probe `via` a
+  # node's VPN link asks the way its users do. Every 15 minutes unless
+  # `interval` says otherwise.
+  - id: gemini
+    name: Gemini on the nodes
+    group: VPN nodes
+    type: google-region
+    probes: ["id=de-dc", "id=hub"]
+    params:
+      deny_regions: "RU,BY,CN,IR,KP,CU,SY,AF"   # the default: where Gemini is not offered
 
   - id: panel
     name: Remnawave panel
