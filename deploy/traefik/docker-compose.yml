@@ -27,7 +27,7 @@ services:
       retries: 20
 
   hub:
-    image: intoxxx/uptimeforge-hub:latest
+    image: ghcr.io/allkeltysss/uptimeforge-hub:latest
     restart: unless-stopped
     depends_on:
       postgres: {condition: service_healthy}

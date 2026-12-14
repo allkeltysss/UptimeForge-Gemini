@@ -34,6 +34,7 @@ func main() {
 	agentsDir := fs.String("agents-dir", env("UF_AGENTS_DIR", "/usr/share/uptimeforge/agents"), "agent binaries served at /download (env UF_AGENTS_DIR)")
 	setupToken := fs.String("setup-token", env("UF_SETUP_TOKEN", ""), "token that creates the first admin in the web UI; empty: one is printed to the log (env UF_SETUP_TOKEN)")
 	trustedProxies := fs.String("trusted-proxies", env("UF_TRUSTED_PROXIES", ""), "comma-separated addresses/CIDRs of reverse proxies whose X-Forwarded-* headers count; empty: loopback and private networks, none: nobody (env UF_TRUSTED_PROXIES)")
+	agentImage := fs.String("agent-image", env("UF_AGENT_IMAGE", version.AgentImage), "agent image the Docker install commands run, e.g. ghcr.io/owner/uptimeforge-agent:latest; empty: the upstream image of this version (env UF_AGENT_IMAGE)")
 	metricsToken := fs.String("metrics-token", env("UF_METRICS_TOKEN", ""), "bearer token for /metrics; empty: /metrics answers only loopback and private addresses, never through a proxy (env UF_METRICS_TOKEN)")
 
 	cmd := "serve"
@@ -76,6 +77,9 @@ func main() {
 	if err == nil {
 		err = api.CheckAdminToken(*adminToken)
 	}
+	if err == nil {
+		err = api.CheckAgentImage(*agentImage)
+	}
 	if err != nil {
 		log.Error("startup failed", "err", err)
 		os.Exit(1)
@@ -90,7 +94,7 @@ func main() {
 	defer stop()
 
 	srv := newServer(*listen, api.New(a, api.Options{UI: web.FS(), AgentDir: *agentsDir, SetupToken: *setupToken,
-		TrustedProxies: proxies, MetricsToken: *metricsToken}).Handler())
+		TrustedProxies: proxies, MetricsToken: *metricsToken, AgentImage: *agentImage}).Handler())
 	go func() {
 		cfg := a.Hub.Config()
 		log.Info("UptimeForge hub listening", "addr", *listen, "version", version.Version,

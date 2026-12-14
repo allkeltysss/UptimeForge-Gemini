@@ -22,6 +22,23 @@ Down, blocked in a region, or failing at one ISP? UptimeForge checks from many n
 
 </div>
 
+## 🍴 This fork
+
+A fork of [UptimeForge](https://github.com/wh3r3ar3you/UptimeForge) with the [Google region (Gemini)](#-google-region-and-gemini) check. GitHub Actions builds the images on every merge to `main` ([images.yml](.github/workflows/images.yml)) and publishes them on ghcr.io:
+
+| | Image |
+|---|---|
+| Hub | `ghcr.io/allkeltysss/uptimeforge-hub:latest` |
+| Agent | `ghcr.io/allkeltysss/uptimeforge-agent:latest` |
+
+Every build is also tagged `gemini-<commit>`, to pin one.
+
+- **The hub** installs and upgrades as upstream: `docker-compose.yml` here already names the fork's image. Upgrade: `docker compose pull && docker compose up -d`.
+- **A new node** — as upstream: the install commands in the hub's UI (compose, `docker run`, the checker script) install the fork's agent.
+- **Updating nodes.** Agents do not update themselves: updates are signed with the upstream key, which the fork does not have ([Agent auto-update](#-agent-auto-update) does not apply). On each node: `cd /opt/uptimeforge-agent && docker compose pull && docker compose up -d` — one snippet for all nodes. An agent installed by the script (systemd) takes its binary from the hub: run the install command again.
+- **Moving from the upstream images.** On the hub set `image:` to `ghcr.io/allkeltysss/uptimeforge-hub:latest`; on nodes: `cd /opt/uptimeforge-agent && sed -i 's|image: .*uptimeforge-agent.*|image: ghcr.io/allkeltysss/uptimeforge-agent:latest|' compose.yml && docker compose pull && docker compose up -d`.
+- **Another agent image** in the install commands: `UF_AGENT_IMAGE` in the hub's `.env`.
+
 ## 💡 Why
 
 Server monitoring (Beszel, Zabbix) shows that a node is alive. Uptime monitors (Uptime Kuma) ping it from one place. Neither answers the question a VPN operator wakes up with:
@@ -240,6 +257,7 @@ Everything is configurable in the UI. Prefer git? Start the hub with `UF_CONFIG=
 | `UF_PUBLIC_URL` | | the hub's external URL, used in alert links and install commands |
 | `UF_SETUP_TOKEN` | printed to the log | needed to create the first admin |
 | `UF_ADMIN_TOKEN` | | bearer token for scripts calling the API; at least 32 characters |
+| `UF_AGENT_IMAGE` | built in | the agent image the Docker install commands run, with its tag; this fork's images have `ghcr.io/allkeltysss/uptimeforge-agent:latest` built in, upstream ones the image of their own version |
 | `UF_METRICS_TOKEN` | | bearer token for `/metrics`; without it `/metrics` answers only loopback and private addresses with no proxy in between |
 | `UF_TRUSTED_PROXIES` | loopback and private networks | IPs/CIDRs whose `X-Forwarded-*` headers are believed; `none` to believe nobody |
 | `UF_CONFIG` | | optional provisioning file |

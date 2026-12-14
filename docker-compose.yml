@@ -22,9 +22,10 @@ services:
       retries: 20
 
   hub:
-    # Upgrade: docker compose pull && docker compose up -d. UF_VERSION in .env
-    # pins a release (0.2.0, or a candidate such as 0.2.0-rc1); unset is latest.
-    image: intoxxx/uptimeforge-hub:${UF_VERSION:-latest}
+    # This fork's hub (.github/workflows/images.yml), which installs the fork's
+    # agent. Upgrade: docker compose pull && docker compose up -d. UF_VERSION
+    # in .env pins a build (gemini-<commit>); unset is latest.
+    image: ghcr.io/allkeltysss/uptimeforge-hub:${UF_VERSION:-latest}
     restart: unless-stopped
     depends_on:
       postgres: {condition: service_healthy}
@@ -34,6 +35,7 @@ services:
       UF_SETUP_TOKEN: ${UF_SETUP_TOKEN:-} # creates the first admin; printed to the log when unset
       UF_ADMIN_TOKEN: ${UF_ADMIN_TOKEN:-} # optional bearer token for scripts, 32+ characters
       UF_METRICS_TOKEN: ${UF_METRICS_TOKEN:-} # optional bearer token for /metrics
+      UF_AGENT_IMAGE: ${UF_AGENT_IMAGE:-}  # optional: the agent image install commands run; unset is the one built in
       TZ: ${TZ:-UTC}                       # the time zone of alerts and reports
       # UF_CONFIG: /etc/uptimeforge/config.yaml  # optional: provision probes/checks from a file
     volumes:
