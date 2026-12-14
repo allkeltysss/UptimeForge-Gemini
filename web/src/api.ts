@@ -398,12 +398,16 @@ const overviewQuery = { queryKey: ['overview'], queryFn: () => api<Overview>('GE
 export const useOverview = () => useQuery({ ...overviewQuery, refetchInterval: LIVE });
 /**
  * useOverviewCounts feeds the navigation badge on every page. It polls slowly
- * and shares the overview query: on the dashboard, whose own observer polls
- * faster, it costs nothing extra; select keeps the layout from re-rendering
- * when only the rest of the overview changed.
+ * and asks for the counts alone, which the hub keeps in memory: the whole
+ * overview also reads the day's uptime of every check from the database.
+ * Under the overview's key, so whatever refreshes the overview refreshes it.
  */
 export const useOverviewCounts = () =>
-  useQuery({ ...overviewQuery, refetchInterval: 30_000, select: (d: Overview) => d.counts });
+  useQuery({
+    queryKey: ['overview', 'counts'],
+    queryFn: () => api<Overview['counts']>('GET', '/api/v1/overview/counts'),
+    refetchInterval: 30_000,
+  });
 /** Bar is one bucket of a check's pulse (see /api/v1/checks/bars). */
 export interface Bar { n: number; up: number; worst?: string }
 

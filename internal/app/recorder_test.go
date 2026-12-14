@@ -25,6 +25,7 @@ type fakeRecStore struct {
 	samples   []store.Sample
 	incidents []model.Incident
 	mutes     []map[string]time.Time
+	rollups   []int // samples written when each rollup ran
 }
 
 func (f *fakeRecStore) fail(ctx context.Context) error {
@@ -76,7 +77,15 @@ func (f *fakeRecStore) PutSetting(ctx context.Context, key string, v any) error 
 	return nil
 }
 
-func (f *fakeRecStore) Rollup(ctx context.Context, now time.Time) error { return f.fail(ctx) }
+func (f *fakeRecStore) Rollup(ctx context.Context, now time.Time) error {
+	if err := f.fail(ctx); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rollups = append(f.rollups, len(f.samples))
+	return nil
+}
 
 func (f *fakeRecStore) setDown(v bool) { f.mu.Lock(); f.down = v; f.mu.Unlock() }
 
@@ -163,5 +172,24 @@ func TestRecorderOverflowIsLogged(t *testing.T) {
 	r.flush(context.Background(), st, log)
 	if !strings.Contains(buf.String(), "dropped") || !strings.Contains(buf.String(), "=5") {
 		t.Fatalf("overflow not logged: %q", buf.String())
+	}
+}
+
+// Stopping writes what is buffered and rolls it up: the next start rolls up
+// only its last minutes, and the day's uptime and pulse read rollups.
+func TestRecorderRollsUpOnShutdown(t *testing.T) {
+	r, st := newRecorder(), &fakeRecStore{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.run(ctx, st, quietLog()); close(done) }()
+	r.Results("p", []checks.Result{{CheckID: "c", At: time.Now(), Status: checks.Up}})
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("recorder did not stop")
+	}
+	if len(st.samples) != 1 || len(st.rollups) != 1 || st.rollups[0] != 1 {
+		t.Fatalf("shutdown: %d samples written, rollups after %v samples", len(st.samples), st.rollups)
 	}
 }

@@ -7,7 +7,7 @@ import {
 } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, enc, isChecker, queryClient, useChecks, useMeta, useOverview, useProbes, type Install, type NetworkView } from '../api';
+import { api, enc, isChecker, queryClient, useMeta, useOverview, useProbes, type Install, type NetworkView } from '../api';
 import { Section, StatCard, Tiles } from '../components/Cards';
 import { HostCharts } from '../components/HostCharts';
 import { clickableRow, notifyError, notifyOk, PageHeader, QueryError } from '../components/Misc';
@@ -126,7 +126,7 @@ export default function ProbeDetail() {
   const nav = useNavigate();
   const meta = useMeta();
   const probes = useProbes();
-  const checks = useChecks();
+  // The overview carries the check rows too: one poll, not two.
   const ov = useOverview();
   const [editing, setEditing] = useState(false);
   const [install, setInstall] = useState<Install | null>(null);
@@ -140,7 +140,7 @@ export default function ProbeDetail() {
   const isAdmin = meta.data?.user.role === 'admin';
   const m = p.metrics && p.metrics_at && Date.now() - Date.parse(p.metrics_at) < 120_000 ? p.metrics : undefined;
   const si = p.sysinfo;
-  const rows = (checks.data?.checks ?? []).filter((r) => r.probes.some((x) => x.probe === id));
+  const rows = (ov.data?.checks ?? []).filter((r) => r.probes.some((x) => x.probe === id));
   const checker = isChecker(p);
   const home = checker ? '/checkers' : '/';
 

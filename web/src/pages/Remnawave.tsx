@@ -10,7 +10,7 @@ import {
 import type { EChartsCoreOption } from 'echarts/core';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { enc, useChecks, useOverview, useRemnawave, type BaseStat, type Incident, type CheckRow, type Kind, type RemnawaveNode, type RemnawaveView } from '../api';
+import { enc, useOverview, useRemnawave, type BaseStat, type Incident, type CheckRow, type Kind, type RemnawaveNode, type RemnawaveView } from '../api';
 import { Empty, Section, StatCard } from '../components/Cards';
 import { Chart, usePalette } from '../components/Chart';
 import { PageHeader, QueryError } from '../components/Misc';
@@ -310,11 +310,11 @@ export default function Remnawave() {
   const t = useT(L);
   const { lang } = useLang();
   const q = useRemnawave();
-  const checksQ = useChecks();
   const v = q.data;
   const st = v?.stats;
-  const checks = checksQ.data?.checks ?? [];
+  // The overview carries the check rows too: one poll, not two.
   const ov = useOverview();
+  const checks = ov.data?.checks ?? [];
   const drops = useMemo(() => new Map((ov.data?.incidents ?? []).filter((i) => i.key.startsWith('rw:')).map((i) => [i.key.slice(3), i])), [ov.data]);
 
   const runtime = (st?.runtime ?? []) as Runtime[];

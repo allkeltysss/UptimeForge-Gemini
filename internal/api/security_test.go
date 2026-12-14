@@ -622,7 +622,7 @@ func TestBearerGuessesThrottled(t *testing.T) {
 // window would stall every other. Requests for the same window share one
 // query.
 func TestBarsCacheSingleFlight(t *testing.T) {
-	var c barsCache
+	var c queryCache
 	release := make(chan struct{})
 	var slowCalls atomic.Int32
 	slow := func() (any, error) {
