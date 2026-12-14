@@ -110,7 +110,16 @@ func (r *recorder) run(ctx context.Context, st recStore, log *slog.Logger) {
 			sctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 			defer cancel()
 			for range 3 {
-				if r.flush(sctx, st, log) || sctx.Err() != nil {
+				if r.flush(sctx, st, log) {
+					// Roll up what came since the last minute's rollup: the
+					// next start rolls up only its last 15 minutes, and the
+					// day's uptime and pulse are read from rollups.
+					if err := st.Rollup(sctx, time.Now()); err != nil {
+						log.Error("shutdown: rollup", "err", err)
+					}
+					break
+				}
+				if sctx.Err() != nil {
 					break
 				}
 				select {

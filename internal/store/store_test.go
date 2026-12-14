@@ -126,6 +126,44 @@ func TestSeriesRollupAndQueries(t *testing.T) {
 	}
 }
 
+// A day's availability comes from the 5-minute rollups: whole buckets, and
+// the one that straddles the window's start when its middle is inside it.
+func TestAvailabilityDayReadsRollups(t *testing.T) {
+	s, ctx := open(t), context.Background()
+	now := time.Now()
+	from := now.Add(-24 * time.Hour)
+	start := from.Truncate(5 * time.Minute) // the bucket that holds from
+	var xs []Sample
+	for i := range 60 { // the last hour, one a minute, every 4th failing
+		xs = append(xs, Sample{Check: "c", Probe: "p", At: now.Add(-time.Duration(i+1) * time.Minute), Up: i%4 != 0, Latency: 50})
+	}
+	// Before the window: counted only if its bucket's middle is in it.
+	xs = append(xs, Sample{Check: "c", Probe: "p", At: start.Add(-time.Minute), Up: true, Latency: 50})
+	if from.Sub(start) <= 150*time.Second {
+		xs = append(xs, Sample{Check: "c", Probe: "p", At: start, Up: true, Latency: 50})
+	}
+	if err := s.WriteSamples(ctx, xs); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Rollup(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM samples`); err != nil { // only the rollups can answer
+		t.Fatal(err)
+	}
+	av, err := s.Availability(ctx, from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := 60
+	if from.Sub(start) <= 150*time.Second {
+		want++
+	}
+	if len(av) != 1 || av[0].N != want || av[0].Lat != 50 {
+		t.Fatalf("availability from rollups: %+v, want n=%d", av, want)
+	}
+}
+
 func TestSysSeries(t *testing.T) {
 	s, ctx := open(t), context.Background()
 	now := time.Now()

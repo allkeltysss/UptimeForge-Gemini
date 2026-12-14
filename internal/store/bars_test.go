@@ -22,6 +22,9 @@ func TestCheckBarsBuckets(t *testing.T) {
 	if err := s.WriteSamples(ctx, samples); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Rollup(ctx, time.Now()); err != nil { // hour-long bars count rollups
+		t.Fatal(err)
+	}
 	bars, err := s.CheckBars(ctx, from, to, 4)
 	if err != nil {
 		t.Fatal(err)
@@ -63,5 +66,54 @@ func TestCheckBarsUsesRollupsPastRawRetention(t *testing.T) {
 	}
 	if a := bars["a"]; len(a) != 72 || a[0] != (Bar{N: 2, Up: 1}) {
 		t.Fatalf("bars from rollups: %+v", a[:2])
+	}
+}
+
+// A day's bars come from the 5-minute rollups, kept while raw rows are too:
+// each bucket goes to the bar its middle falls in.
+func TestCheckBarsDayReadsRollups(t *testing.T) {
+	s, ctx := open(t), t.Context()
+	// Every bar edge falls 2 minutes into a 5-minute bucket.
+	to := time.Now().Truncate(5 * time.Minute).Add(2 * time.Minute)
+	from := to.Add(-24 * time.Hour)
+	edge := from.Add(30 * time.Minute) // between bars 0 and 1
+	if err := s.WriteSamples(ctx, []Sample{
+		{Check: "a", Probe: "ru", At: edge.Add(-3 * time.Minute), Up: false}, // its bucket's middle is before the edge
+		{Check: "a", Probe: "ru", At: edge.Add(-time.Minute), Up: true},      // its bucket's middle is after it
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Rollup(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM samples`); err != nil { // only the rollups can answer
+		t.Fatal(err)
+	}
+	bars, err := s.CheckBars(ctx, from, to, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := bars["a"]; len(a) != 48 || a[0] != (Bar{N: 1}) || a[1] != (Bar{N: 1, Up: 1}) {
+		t.Fatalf("bars from rollups: %+v", a[:2])
+	}
+}
+
+// Bars shorter than barsRollupStep count raw rows, up to the last one written.
+func TestCheckBarsShortBarsReadRaw(t *testing.T) {
+	s, ctx := open(t), t.Context()
+	to := time.Now().Truncate(time.Minute)
+	from := to.Add(-time.Hour)
+	if err := s.WriteSamples(ctx, []Sample{
+		{Check: "a", Probe: "ru", At: from.Add(time.Minute), Up: true},
+		{Check: "a", Probe: "ru", At: to.Add(-time.Minute), Up: false},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bars, err := s.CheckBars(ctx, from, to, 12) // 5-minute bars, no rollup yet
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := bars["a"]; len(a) != 12 || a[0] != (Bar{N: 1, Up: 1}) || a[11] != (Bar{N: 1}) {
+		t.Fatalf("bars from raw rows: %+v", a)
 	}
 }

@@ -103,6 +103,9 @@ func TestAPIFlow(t *testing.T) {
 	if code := c.do("GET", "/api/v1/overview", nil, nil); code != 401 {
 		t.Fatalf("overview without session: %d", code)
 	}
+	if code := c.do("GET", "/api/v1/overview/counts", nil, nil); code != 401 {
+		t.Fatalf("overview counts without session: %d", code)
+	}
 	if code := c.do("POST", "/api/v1/auth/setup", map[string]string{"username": "leo", "password": "s3cret-pass", "setup_token": testSetupToken}, nil); code != 200 {
 		t.Fatalf("setup: %d", code)
 	}
@@ -164,6 +167,12 @@ func TestAPIFlow(t *testing.T) {
 	}
 	if ov.Counts["ok"] != 1 || ov.Counts["probes_online"] != 2 {
 		t.Fatalf("overview never settled: %+v", ov.Counts)
+	}
+	// The navigation badge's counts alone are the overview's.
+	var counts map[string]int
+	if code := c.do("GET", "/api/v1/overview/counts", nil, &counts); code != 200 ||
+		counts["checks"] != ov.Counts["checks"] || counts["ok"] != 1 || counts["probes"] != ov.Counts["probes"] || counts["probes_online"] != 2 {
+		t.Fatalf("overview counts: %d %+v, overview %+v", code, counts, ov.Counts)
 	}
 
 	// The agent reported host metrics.
@@ -791,6 +800,9 @@ func TestCheckBarsEndpoint(t *testing.T) {
 	now := time.Now()
 	at := now.Add(-90 * time.Minute)
 	if err := a.Store.WriteSamples(ctx, []store.Sample{{Check: "x", Probe: "hub", At: at, Up: false}, {Check: "sub/cfg", Probe: "hub", At: at, Up: false}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.Rollup(ctx, time.Now()); err != nil { // a day's bars count rollups, which the hub makes every minute
 		t.Fatal(err)
 	}
 	for _, key := range []string{"x", "sub/cfg"} {

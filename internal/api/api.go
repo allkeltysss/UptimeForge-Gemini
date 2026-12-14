@@ -39,7 +39,8 @@ type Server struct {
 
 	trafficMu sync.Mutex
 	traffic   map[string]store.Traffic // last 24h per probe, cached for a minute
-	bars      barsCache
+	bars      queryCache
+	avail     queryCache // the day's uptime under every check row
 	public    publicCache
 	trafficAt time.Time
 
@@ -102,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/me/prefs", view(s.getPrefs))
 	mux.Handle("PUT /api/v1/me/prefs", view(s.putPrefs))
 	mux.Handle("GET /api/v1/overview", view(s.overview))
+	mux.Handle("GET /api/v1/overview/counts", view(s.overviewCounts))
 
 	mux.Handle("GET /api/v1/checks", view(s.listChecks))
 	mux.Handle("POST /api/v1/checks", admin(s.createCheck))

@@ -365,6 +365,16 @@ func pickTable(from, to time.Time, raw, m5, h1 string) (string, int64) {
 	return h1, 3600
 }
 
+// Whole-window aggregates (a day's uptime, the pulse bars) need no step finer
+// than five minutes, so past these sizes they read the 5-minute rollups even
+// where raw rows are still kept: a fifth of the rows at one-minute intervals,
+// a tenth at 30 s. Every page polls them. Rollup refreshes the current
+// buckets every minute, so they trail the raw rows by about that much.
+const (
+	availRollupSpan = 6 * time.Hour    // Availability's window
+	barsRollupStep  = 15 * time.Minute // CheckBars' bar
+)
+
 func bucketStep(from, to time.Time, minStep int64, maxPoints int) int64 {
 	if maxPoints <= 0 {
 		maxPoints = 300
@@ -427,7 +437,11 @@ type Availability struct {
 }
 
 func (s *Store) Availability(ctx context.Context, from time.Time) ([]Availability, error) {
-	table, _ := pickTable(from, time.Now(), "samples", "samples_5m", "samples_1h")
+	now := time.Now()
+	table, res := pickTable(from, now, "samples", "samples_5m", "samples_1h")
+	if table == "samples" && now.Sub(from) >= availRollupSpan {
+		table, res = "samples_5m", 300
+	}
 	var q string
 	if table == "samples" {
 		q = `SELECT x.check_id, x.probe_id, COUNT(*), SUM(s.up::int), COALESCE(AVG(s.latency), 0)
@@ -435,6 +449,9 @@ func (s *Store) Availability(ctx context.Context, from time.Time) ([]Availabilit
 	} else {
 		q = fmt.Sprintf(`SELECT x.check_id, x.probe_id, SUM(s.n), SUM(s.n_up), COALESCE(SUM(s.lat_sum) / NULLIF(SUM(COALESCE(s.lat_n, s.n_up)), 0), 0)
 			FROM %s s JOIN series x ON x.id = s.series WHERE s.ts >= $1 GROUP BY x.check_id, x.probe_id`, table)
+		// A bucket counts when its middle is in the window: the one that
+		// straddles from is half in, half out.
+		from = from.Add(-time.Duration(res/2) * time.Second)
 	}
 	ctx, done, err := s.read(ctx)
 	if err != nil {

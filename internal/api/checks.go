@@ -61,10 +61,34 @@ type ProbeCell struct {
 var verdictRank = map[model.Kind]int{model.KindUnknown: 0, model.KindOK: 1, model.KindPartial: 2, model.KindBlocked: 3, model.KindDown: 4}
 
 func (s *Server) checkRows(ctx context.Context, snap hub.Status) ([]CheckRow, error) {
-	av, err := s.app.Store.Availability(ctx, time.Now().Add(-24*time.Hour))
+	av, err := s.availability(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return s.rowsOf(snap, av), nil
+}
+
+// availability is every check's uptime over the last day. Rows are built
+// from it on every poll of the overview, the checks list and a check's page,
+// so it is cached like the pulse bars: one query per queryTTL, whoever
+// asks. The slice is shared: callers only read it.
+func (s *Server) availability(ctx context.Context) ([]store.Availability, error) {
+	// The query serves everyone waiting for it: it must not stop when the
+	// client that started it goes away.
+	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
+	v, err := s.avail.get(ctx, "24h", func() (any, error) {
+		return s.app.Store.Availability(qctx, time.Now().Add(-24*time.Hour))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.([]store.Availability), nil
+}
+
+// rowsOf builds the check rows from the hub's state and the day's uptime;
+// with av nil the rows carry no uptime.
+func (s *Server) rowsOf(snap hub.Status, av []store.Availability) []CheckRow {
 	type agg struct{ n, up, latSum, latN float64 }
 	perCheck := map[string]*agg{}
 	perCell := map[[2]string]float64{}
@@ -163,7 +187,7 @@ func (s *Server) checkRows(ctx context.Context, snap hub.Status) ([]CheckRow, er
 			}
 		}
 	}
-	return rows, nil
+	return rows
 }
 
 func pick(a, b string) string {
@@ -198,31 +222,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	counts := map[string]int{}
-	for _, row := range rows {
-		if row.Subscription {
-			continue
-		}
-		counts["checks"]++
-		counts[string(row.Verdict)]++
-	}
+	counts := countsOf(rows, snap)
 	var rx, tx float64
 	for _, p := range snap.Probes {
-		counts["probes"]++
-		if p.Online {
-			counts["probes_online"]++
-		}
 		if p.Metrics != nil && time.Since(p.MetricsAt) < 2*time.Minute {
 			rx, tx = rx+p.Metrics.RX, tx+p.Metrics.TX
-		}
-	}
-	for _, inc := range snap.Incidents {
-		if inc.CauseKey != "" {
-			continue // folded into its parent's incident
-		}
-		counts["incidents"]++
-		if inc.Severity == model.Critical {
-			counts["critical"]++
 		}
 	}
 	recent, err := s.app.Store.Incidents(ctx, store.IncidentFilter{Limit: 12})
@@ -248,6 +252,43 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		"traffic":   map[string]float64{"rx": rx, "tx": tx},
 		"remnawave": rw,
 	})
+}
+
+// countsOf is the overview's counts: checks by verdict, probes, open
+// incidents.
+func countsOf(rows []CheckRow, snap hub.Status) map[string]int {
+	counts := map[string]int{}
+	for _, row := range rows {
+		if row.Subscription {
+			continue
+		}
+		counts["checks"]++
+		counts[string(row.Verdict)]++
+	}
+	for _, p := range snap.Probes {
+		counts["probes"]++
+		if p.Online {
+			counts["probes_online"]++
+		}
+	}
+	for _, inc := range snap.Incidents {
+		if inc.CauseKey != "" {
+			continue // folded into its parent's incident
+		}
+		counts["incidents"]++
+		if inc.Severity == model.Critical {
+			counts["critical"]++
+		}
+	}
+	return counts
+}
+
+// overviewCounts is the overview's counts alone, for the navigation badge
+// that every page polls: they come from the hub's state, so unlike the
+// whole overview this reads nothing from the database.
+func (s *Server) overviewCounts(w http.ResponseWriter, r *http.Request) {
+	snap := s.app.Hub.Snapshot()
+	writeJSON(w, http.StatusOK, countsOf(s.rowsOf(snap, nil), snap))
 }
 
 func (s *Server) listChecks(w http.ResponseWriter, r *http.Request) {
@@ -521,27 +562,28 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
-// barsCache keeps each window's bars for barsTTL. The lock guards the maps
-// only: queries run without it, one per window at a time, and requests for
-// a window being computed wait for that answer.
-type barsCache struct {
+// queryCache keeps the answers of heavy reads the UI polls (each window's
+// pulse bars, the day's uptime) for queryTTL. The lock guards the maps only:
+// queries run without it, one per key at a time, and requests for a key
+// being computed wait for that answer.
+type queryCache struct {
 	mu   sync.Mutex
 	at   map[string]time.Time
 	data map[string]any
-	busy map[string]*barsCall
+	busy map[string]*queryCall
 }
 
-type barsCall struct {
+type queryCall struct {
 	done chan struct{}
 	val  any
 	err  error
 }
 
-const barsTTL = 30 * time.Second
+const queryTTL = 30 * time.Second
 
-func (c *barsCache) get(ctx context.Context, key string, fn func() (any, error)) (any, error) {
+func (c *queryCache) get(ctx context.Context, key string, fn func() (any, error)) (any, error) {
 	c.mu.Lock()
-	if d, ok := c.data[key]; ok && time.Since(c.at[key]) < barsTTL {
+	if d, ok := c.data[key]; ok && time.Since(c.at[key]) < queryTTL {
 		c.mu.Unlock()
 		return d, nil
 	}
@@ -555,9 +597,9 @@ func (c *barsCache) get(ctx context.Context, key string, fn func() (any, error))
 		}
 	}
 	if c.busy == nil {
-		c.busy = map[string]*barsCall{}
+		c.busy = map[string]*queryCall{}
 	}
-	call := &barsCall{done: make(chan struct{})}
+	call := &queryCall{done: make(chan struct{})}
 	c.busy[key] = call
 	c.mu.Unlock()
 
