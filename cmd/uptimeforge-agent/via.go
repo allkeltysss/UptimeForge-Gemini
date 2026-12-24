@@ -7,7 +7,7 @@ import (
 )
 
 func viaOutbound(link string) (json.RawMessage, error) {
-	l, err := xray.ParseLink(link)
+	l, err := xray.ParseLink(xray.ProxyLink(link))
 	if err != nil {
 		return nil, err
 	}

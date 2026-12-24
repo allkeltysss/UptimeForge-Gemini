@@ -13,7 +13,9 @@ Each node has a list of IPs its clients may connect to. The hub checks them from
 
 ### A point through a bought proxy
 
-An agent is not required: *Servers & probes → Add server → Through a proxy*, a link like `socks5://user:pass@host:port` or `http://…`, the country Russia, *Mobile / residential proxy* on.
+An agent is not required: *Servers & probes → Add server → Through a proxy*, a link like `socks5://user:pass@host:port` or `http://…`, the country Russia, *Mobile / residential proxy* on. `host:port:login:password`, the way sellers often hand proxies out, works too and is taken for SOCKS5.
+
+Press **Check the proxy**: the hub opens a site through it and shows the exit IP, its country and provider, or why it did not work. It is the hub that connects to the proxy, so if the seller ties access to an IP, add the hub's IP there, not your computer's.
 
 - Take a proxy on a **home or mobile provider's** network. A "residential" IP that really sits in a datacenter may not be filtered and will show a banned address as alive.
 - Pin the provider (city and operator) and keep the session long. If the exit changes with every connection, the checks contradict each other.

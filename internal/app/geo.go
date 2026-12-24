@@ -251,7 +251,7 @@ type ProxyLocation struct {
 // LocateProxy finds the country of the server a proxy link points at. The
 // link carries credentials, so no error repeats it.
 func (a *App) LocateProxy(ctx context.Context, link string) (ProxyLocation, error) {
-	l, err := xray.ParseLink(link)
+	l, err := xray.ParseLink(xray.ProxyLink(link))
 	if err != nil || l.Host == "" {
 		return ProxyLocation{}, invalid(errors.New("cannot read the proxy link"))
 	}

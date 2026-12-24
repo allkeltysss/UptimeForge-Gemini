@@ -736,6 +736,7 @@ func (c *Config) normalize() error {
 			tokens[p.TokenHash] = p.ID
 		}
 		if p.Via != "" {
+			p.Via = xray.ProxyLink(p.Via)
 			if _, err := xray.ParseLink(p.Via); err != nil {
 				return fmt.Errorf("probe %s: via: %w", p.ID, err)
 			}

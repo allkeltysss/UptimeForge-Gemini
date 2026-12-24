@@ -16,6 +16,7 @@ import (
 
 	"github.com/wh3r3ar3you/uptimeforge/internal/hub"
 	"github.com/wh3r3ar3you/uptimeforge/internal/mobile"
+	"github.com/wh3r3ar3you/uptimeforge/internal/xray"
 )
 
 // exitURLs answer with the address a request came from: a Cloudflare trace
@@ -118,8 +119,8 @@ func exitIP(ctx context.Context, dial func(ctx context.Context, network, addr st
 			return ip, nil
 		}
 		last = err
-		if ctx.Err() != nil {
-			break
+		if pe, ok := errors.AsType[*xray.ProxyError](err); ctx.Err() != nil || ok && pe.Code != "blocked" {
+			break // no time left, or the proxy itself fails whatever is asked
 		}
 	}
 	return netip.Addr{}, last
@@ -136,6 +137,9 @@ func askIP(ctx context.Context, c *http.Client, url string) (netip.Addr, error) 
 	if err != nil {
 		// Go's error names the URL, which is fine here, but a proxy's
 		// own error text may carry its address: keep only the kind.
+		if pe, ok := errors.AsType[*xray.ProxyError](err); ok {
+			return netip.Addr{}, pe // names no address, and says what is wrong
+		}
 		var ue interface{ Unwrap() error }
 		if errors.As(err, &ue) {
 			err = ue.Unwrap()
@@ -161,6 +165,9 @@ func askIP(ctx context.Context, c *http.Client, url string) (netip.Addr, error) 
 
 // plainNetErr names a network failure without addresses.
 func plainNetErr(err error) string {
+	if pe, ok := errors.AsType[*xray.ProxyError](err); ok {
+		return pe.Error() // names no address
+	}
 	s := err.Error()
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(s, "timeout"):

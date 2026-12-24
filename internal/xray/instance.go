@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 
 	xnet "github.com/xtls/xray-core/common/net"
@@ -20,6 +21,8 @@ type Instance struct {
 	core *xcore.Instance
 	// guardTag is the outbound tag of a guarded instance (StartGuarded).
 	guardTag string
+	// socks dials TCP itself when the instance is just a SOCKS5 proxy.
+	socks *socksDialer
 }
 
 // Start launches xray-core with target as the default outbound. When via is
@@ -31,7 +34,11 @@ func Start(target, via Outbound, logLevel string) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	return startConfig(cfg)
+	inst, err := startConfig(cfg)
+	if err == nil && target == nil {
+		inst.socks = socksOf(via)
+	}
+	return inst, err
 }
 
 // newMu serializes xcore.New: it sets xray-core's package-level system
@@ -125,6 +132,9 @@ func clone(o Outbound) (Outbound, error) {
 
 // DialContext opens a TCP or UDP stream through the instance.
 func (i *Instance) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	if i.socks != nil && strings.HasPrefix(network, "tcp") {
+		return i.socks.dial(ctx, addr)
+	}
 	dest, err := xnet.ParseDestination(network + ":" + addr)
 	if err != nil {
 		return nil, err

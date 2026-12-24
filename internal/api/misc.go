@@ -152,6 +152,23 @@ func (s *Server) locateProxy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, loc)
 }
 
+// checkProxy opens a site through a proxy link, for the "add server" form.
+func (s *Server) checkProxy(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Link string `json:"link"`
+	}
+	if err := decode(r, &body); err != nil {
+		s.fail(w, err)
+		return
+	}
+	res, err := s.app.CheckProxy(r.Context(), body.Link)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 // push takes a heartbeat from an external job, as Uptime Kuma does:
 // /api/push/<token>?status=up&msg=OK&ping=12. The token is the only credential.
 func (s *Server) push(w http.ResponseWriter, r *http.Request) {
