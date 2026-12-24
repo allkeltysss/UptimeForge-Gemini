@@ -67,6 +67,7 @@ type App struct {
 	abuse       abuseRun
 	trials      trialsRun
 	bans        banRun
+	fo          failoverRun
 	mobile      mobileLookups
 	fw          fwRun
 	nodes       nodeSnapshot
@@ -349,7 +350,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.Hub.OnFirewallProblem(a.firewallProblem)
 
 	var wg sync.WaitGroup
-	wg.Add(11)
+	wg.Add(12)
 	go func() { defer wg.Done(); a.rec.run(ctx, a.Store, a.Log) }()
 	go func() { defer wg.Done(); a.keepGeo(ctx, sleepCtx) }()
 	go func() { defer wg.Done(); a.pollRemnawave(ctx) }()
@@ -359,6 +360,7 @@ func (a *App) Run(ctx context.Context) error {
 	go func() { defer wg.Done(); a.pollStatusRelay(ctx) }()
 	go func() { defer wg.Done(); a.pollBridges(ctx) }()
 	go func() { defer wg.Done(); a.pollBans(ctx) }()
+	go func() { defer wg.Done(); a.pollFailover(ctx) }()
 	go func() { defer wg.Done(); a.pollMobile(ctx) }()
 	go func() { defer wg.Done(); a.pollFirewall(ctx) }()
 	err := a.Hub.Run(ctx)
