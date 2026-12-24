@@ -90,6 +90,15 @@ func Enroll(ctx context.Context, hub, code, stateDir string) (string, error) {
 	return out.Token, nil
 }
 
+// SaveToken keeps a token issued by hand as Enroll would, for an agent that
+// starts without one on its command line. It replaces an earlier join.
+func SaveToken(stateDir, token string) error {
+	if err := os.Remove(filepath.Join(stateDir, "join")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return saveState(stateDir, "token", token)
+}
+
 // codeHash is what is kept of an invite code: enough to tell it is the same
 // one, useless to anyone who reads the state directory.
 func codeHash(code string) string {

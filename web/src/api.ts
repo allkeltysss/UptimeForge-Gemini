@@ -165,9 +165,9 @@ export interface ProbeRow extends ProbeStatus {
 
 /** An invite code for a checker agent; the code itself is shown once, on creation. */
 export interface Invite { id: string; name?: string; trusted: boolean; created: string; expires: string; used: boolean }
-export interface InviteCreated { invite: Invite; code: string; command: string; expires: string; warning?: string }
+export interface InviteCreated { invite: Invite; code: string; command: string; command_windows: string; expires: string; warning?: string }
 
-export interface Install { token: string; compose: string; compose_cmd: string; script: string; docker: string; binary: string; warning?: string }
+export interface Install { token: string; compose: string; compose_cmd: string; script: string; docker: string; windows: string; binary: string; warning?: string }
 
 export interface Point { t: number; n: number; up: number; lat?: number; lat_min?: number; lat_max?: number; ttfb?: number; bps?: number }
 

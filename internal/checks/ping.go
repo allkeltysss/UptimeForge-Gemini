@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"net"
 	"os"
 	"strconv"
@@ -48,21 +47,18 @@ func checkPing(ctx context.Context, s *Spec, env *Env) Result {
 	if !env.allowIP(ip) {
 		return fail("refused", errNotPublicDial)
 	}
-	conn, privileged, err := listenICMP(ip)
+	ping, closePing, err := openPing(ctx, ip)
 	if err != nil {
 		return fail("unavailable", fmt.Errorf("%s (%v)", hintICMP, err))
 	}
-	defer conn.Close()
-	stop := closeOnDone(ctx, conn)
-	defer stop()
+	defer closePing()
 
 	count := max(p.int("ping_count"), 1)
-	id := rand.IntN(0xffff) // the kernel replaces it on an unprivileged socket
 	var sum time.Duration
 	var got int
 	var lastErr error
 	for seq := 1; seq <= count && ctx.Err() == nil; seq++ {
-		rtt, err := pingOnce(ctx, conn, ip, id, seq, privileged)
+		rtt, err := ping(seq)
 		if err != nil {
 			lastErr = err
 			if isPermission(err) {
@@ -87,6 +83,15 @@ func checkPing(ctx context.Context, s *Spec, env *Env) Result {
 	}
 	return Result{LatencyMS: ms(sum / time.Duration(got)),
 		Info: map[string]string{"loss_percent": strconv.Itoa(loss), "address": ip.String()}}
+}
+
+// pingWait is how long an echo is waited for, less if ctx ends sooner.
+func pingWait(ctx context.Context) time.Duration {
+	wait := 2 * time.Second
+	if d, ok := ctx.Deadline(); ok && time.Until(d) < wait {
+		wait = time.Until(d)
+	}
+	return wait
 }
 
 func isPermission(err error) bool { return errors.Is(err, os.ErrPermission) }
@@ -131,11 +136,7 @@ func pingOnce(ctx context.Context, conn *icmp.PacketConn, ip net.IP, id, seq int
 	if _, err := conn.WriteTo(wire, dst); err != nil {
 		return 0, err
 	}
-	wait := 2 * time.Second
-	if d, ok := ctx.Deadline(); ok && time.Until(d) < wait {
-		wait = time.Until(d)
-	}
-	conn.SetReadDeadline(start.Add(wait))
+	conn.SetReadDeadline(start.Add(pingWait(ctx)))
 	buf := make([]byte, 1500)
 	for {
 		n, peer, err := conn.ReadFrom(buf)

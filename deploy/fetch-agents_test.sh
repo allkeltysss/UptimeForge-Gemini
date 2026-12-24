@@ -7,7 +7,7 @@ root=$(pwd)
 tmp=$(mktemp -d)
 urlroot=$(cd "$tmp" && { pwd -W 2>/dev/null || pwd; })
 trap 'rm -rf "$tmp"' EXIT
-names="uptimeforge-agent_linux_amd64 uptimeforge-agent_linux_arm64 uptimeforge-agent_linux_armv7 uptimeforge-agent_linux_mips uptimeforge-agent_linux_mipsle"
+names="uptimeforge-agent_linux_amd64 uptimeforge-agent_linux_arm64 uptimeforge-agent_linux_armv7 uptimeforge-agent_linux_mips uptimeforge-agent_linux_mipsle uptimeforge-agent_windows_amd64.exe"
 
 go build -o "$tmp/sign" ./tools/sign
 "$tmp/sign" keygen >"$tmp/priv" 2>"$tmp/pub"

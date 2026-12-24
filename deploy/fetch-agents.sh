@@ -15,7 +15,7 @@ set -eu
 base=${1%/}
 out=$2
 verify=${VERIFY:-go run ./tools/sign verify}
-names="uptimeforge-agent_linux_amd64 uptimeforge-agent_linux_arm64 uptimeforge-agent_linux_armv7 uptimeforge-agent_linux_mips uptimeforge-agent_linux_mipsle"
+names="uptimeforge-agent_linux_amd64 uptimeforge-agent_linux_arm64 uptimeforge-agent_linux_armv7 uptimeforge-agent_linux_mips uptimeforge-agent_linux_mipsle uptimeforge-agent_windows_amd64.exe"
 
 get() { # url dest
 	if command -v curl >/dev/null 2>&1; then
@@ -41,4 +41,4 @@ for f in $names; do
 	[ "$got" = "$want" ] || { echo "fetch-agents: sha256 mismatch for $f" >&2; exit 1; }
 	chmod 0755 "$out/$f"
 done
-echo "fetch-agents: 5 agents verified in $out"
+echo "fetch-agents: 6 agents verified in $out"

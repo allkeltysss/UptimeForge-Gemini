@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -498,5 +499,52 @@ func TestDockerOneLinersAllowPing(t *testing.T) {
 				t.Errorf("%s is not valid sh: %v %s", name, err, out)
 			}
 		}
+	}
+}
+
+// The Windows installer and the commands that fetch it. Where PowerShell is
+// at hand the script and the quoting are given to its own parser.
+func TestInstallPS1(t *testing.T) {
+	s, _ := startHubWith(t, Options{})
+	r := httptest.NewRequest("GET", "/install.ps1", nil)
+	r.Host = "hub.example.com"
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	script := w.Body.String()
+	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
+		t.Fatalf("%d %q", w.Code, w.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(script, "$env:UF_HUB = 'http://hub.example.com'") || strings.Contains(script, "__") {
+		t.Error("the hub's address is not in the script")
+	}
+	for i, c := range script {
+		if c > 126 { // Windows PowerShell 5.1 may read it in a local code page
+			t.Fatalf("not ASCII at byte %d: %q", i, c)
+		}
+	}
+	if m := regexp.MustCompile(`(?m)^\s*exit\b`).FindString(script); m != "" {
+		t.Error("exit would close the window of whoever pasted the command")
+	}
+	in := s.installFor("https://hub.example.com", "tok-en_123", true)
+	if want := "$env:UF_TOKEN='tok-en_123'; irm 'https://hub.example.com/install.ps1' | iex"; !strings.HasSuffix(in.Windows, want) {
+		t.Errorf("command %q", in.Windows)
+	}
+
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		t.Skip("no PowerShell here: the script is not parsed")
+	}
+	f := filepath.Join(t.TempDir(), "install.ps1")
+	if err := os.WriteFile(f, []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(pwsh, "-NoProfile", "-Command",
+		"$e=$null; [void][Management.Automation.Language.Parser]::ParseFile('"+f+"',[ref]$null,[ref]$e); $e; exit $e.Count").CombinedOutput()
+	if err != nil {
+		t.Fatalf("the script does not parse: %v\n%s", err, out)
+	}
+	nasty := "a'b\u2019c$(1+1)`n"
+	if out, err := exec.Command(pwsh, "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::Write("+psQuote(nasty)+")").Output(); err != nil || string(out) != nasty {
+		t.Fatalf("psQuote: %q came back as %q (%v)", nasty, out, err)
 	}
 }

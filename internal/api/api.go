@@ -208,6 +208,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/push/{token}", s.push)
 
 	mux.HandleFunc("GET /install.sh", s.installScript)
+	mux.HandleFunc("GET /install.ps1", s.installPS1)
 	mux.HandleFunc("GET /join.sh", s.joinScript)
 	mux.HandleFunc("GET /download/{file}", s.download)
 

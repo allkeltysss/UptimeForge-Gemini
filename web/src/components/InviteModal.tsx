@@ -10,11 +10,11 @@ import { privateHub } from './ProbeForm';
 const L = {
   ru: {
     title: 'Добавить точку', ready: 'Команда для установки',
-    intro: 'Человек выполняет одну команду на своей машине с Linux (с Docker или без). Через минуту точка появится во вкладке с флагом и оператором.',
+    intro: 'Человек выполняет одну команду на своей машине с Linux (с Docker или без) или Windows. Через минуту точка появится во вкладке с флагом и оператором.',
     name: 'Название', name_ph: 'Например: Дом · МТС · Казань', name_hint: 'Можно оставить пустым — возьмём имя машины',
     trusted: 'Доверенный', trusted_hint: 'Получит проверки с секретами: VPN-ссылки, подписки, пароли. Включайте только для тех, кому доверяете. Можно включить позже.',
     create: 'Создать приглашение',
-    run: 'Выполнить на машине (нужен root):',
+    run: 'Linux, нужен root:', run_windows: 'Windows 10/11, в PowerShell от имени администратора:', either: 'Нужна одна из двух команд: код в них один и тот же.',
     expires: 'Действует до {0} ({1}). Код одноразовый.',
     secret: 'Не публикуйте команду в открытых чатах и каналах, пока её не выполнили: кто первым её запустит, тот и станет вашей точкой. Передайте лично.',
     plain_http: 'Хаб открыт по http: скрипт отказывается работать без https. Включите HTTPS и задайте UF_PUBLIC_URL с https://.',
@@ -24,11 +24,11 @@ const L = {
   },
   en: {
     title: 'Add a point', ready: 'Install command',
-    intro: 'The person runs one command on their Linux machine (with or without Docker). A minute later the point shows up on this tab with its flag and operator.',
+    intro: 'The person runs one command on their Linux (with or without Docker) or Windows machine. A minute later the point shows up on this tab with its flag and operator.',
     name: 'Name', name_ph: 'E.g. Home · Vodafone · Berlin', name_hint: 'May stay empty: the machine’s hostname is used',
     trusted: 'Trusted', trusted_hint: 'Gets checks with secrets: VPN links, subscriptions, passwords. Only for people you trust. Can be turned on later.',
     create: 'Create invite',
-    run: 'Run on the machine (as root):',
+    run: 'Linux, as root:', run_windows: 'Windows 10/11, in PowerShell opened as administrator:', either: 'Run one of the two: both carry the same code.',
     expires: 'Valid until {0} ({1}). The code works once.',
     secret: 'Do not post the command in open chats or channels before it is used: whoever runs it first becomes your point. Hand it over privately.',
     plain_http: 'The hub is served over http: the script refuses to run without https. Enable HTTPS and set UF_PUBLIC_URL to https://.',
@@ -83,6 +83,9 @@ export function InviteModal({ opened, onClose, hubURL }: { opened: boolean; onCl
             <>
               <Text size="sm">{t('run')}</Text>
               <CopyBlock value={made.command} />
+              <Text size="sm">{t('run_windows')}</Text>
+              <CopyBlock value={made.command_windows} />
+              <Text size="xs" c="dimmed">{t('either')}</Text>
             </>
           ) : (
             <Alert color="red" icon={<IconAlertCircle size={16} />}>{t('no_command', made.code)}</Alert>
