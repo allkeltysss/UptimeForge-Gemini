@@ -1,7 +1,7 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, claude/gracious-albattani-5newx9]
   pull_request:
   workflow_call:
 
