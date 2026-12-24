@@ -54,7 +54,10 @@
       if ($f.Count -eq 2 -and $f[1].TrimStart('*') -eq $name) { $want = $f[0]; break }
     }
     if (-not $want) { throw "checksums.txt has no entry for ${name}: refusing to install" }
-    $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $tmp).Hash
+    # Not Get-FileHash: Windows PowerShell started from PowerShell 7 cannot find it.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $file = [IO.File]::OpenRead($tmp)
+    try { $got = [BitConverter]::ToString($sha.ComputeHash($file)).Replace('-', '').ToLower() } finally { $file.Close() }
     if ($got -ne $want) { throw "checksum mismatch for ${name}: got $got, want $want. Refusing to install." }
     Write-Host "sha256 OK: $got"
 

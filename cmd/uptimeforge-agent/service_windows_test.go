@@ -135,8 +135,21 @@ func TestServiceOnWindows(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ps := func(cmd string) (string, error) {
+	// Started from PowerShell 7, as on CI, Windows PowerShell inherits a
+	// module path that hides some of its commands: the installer must cope,
+	// the test's own questions are asked without it.
+	inherit := func(cmd string) (string, error) {
 		b, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd).CombinedOutput()
+		return string(b), err
+	}
+	ps := func(cmd string) (string, error) {
+		c := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd)
+		for _, kv := range os.Environ() {
+			if !strings.HasPrefix(strings.ToLower(kv), "psmodulepath=") {
+				c.Env = append(c.Env, kv)
+			}
+		}
+		b, err := c.CombinedOutput()
 		return string(b), err
 	}
 	installed := `C:\Program Files\UptimeForge\Agent\uptimeforge-agent.exe`
@@ -145,7 +158,7 @@ func TestServiceOnWindows(t *testing.T) {
 	defer func() { exec.Command(installed, "service", "uninstall").Run() }()
 	install := func(token string) {
 		t.Helper()
-		out, err := ps("$env:UF_TOKEN='" + token + "'; irm " + srv.URL + "/install.ps1 | iex; \"left: $env:UF_TOKEN\"")
+		out, err := inherit("$env:UF_TOKEN='" + token + "'; irm " + srv.URL + "/install.ps1 | iex; \"left: $env:UF_TOKEN\"")
 		t.Log(out)
 		if err != nil || !strings.Contains(out, "connected to the hub") || strings.Contains(out, token) {
 			t.Fatalf("install: %v\nlog:\n%s", err, logs())
@@ -209,7 +222,7 @@ func TestServiceOnWindows(t *testing.T) {
 	bad[name] = append([]byte(nil), v1[name]...)
 	<-serve
 	serve <- bad
-	if out, err := ps("$env:UF_TOKEN='x'; irm " + srv.URL + "/install.ps1 | iex"); err == nil || !strings.Contains(out, "checksum mismatch") {
+	if out, err := inherit("$env:UF_TOKEN='x'; irm " + srv.URL + "/install.ps1 | iex"); err == nil || !strings.Contains(out, "checksum mismatch") {
 		t.Fatalf("a wrong binary was installed: %v %s", err, out)
 	}
 
