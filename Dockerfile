@@ -59,6 +59,8 @@ RUN --mount=type=secret,id=release_key mkdir -p /out/agents && \
         GOOS=linux GOARCH=$arch GOARM=$arm GOMIPS=softfloat go build -trimpath -ldflags "$LDFLAGS" \
           -tags "$tags" -o /out/agents/uptimeforge-agent_linux_$name ./cmd/uptimeforge-agent || exit 1; \
       done && \
+      GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" \
+        -o /out/agents/uptimeforge-agent_windows_amd64.exe ./cmd/uptimeforge-agent && \
       if [ -n "$RELEASE_PUBKEY" ]; then \
         UF_RELEASE_KEY="$(cat /run/secrets/release_key)" UF_RELEASE_PUBKEYS="$RELEASE_PUBKEY" \
           go run ./tools/sign agents /out/agents "$VERSION"; \

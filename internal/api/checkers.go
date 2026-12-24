@@ -33,7 +33,10 @@ func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hub := s.hubURL(r)
-	out := map[string]any{"invite": inv, "code": code, "expires": inv.Expires, "command": joinCommand(hub, code)}
+	out := map[string]any{"invite": inv, "code": code, "expires": inv.Expires, "command": joinCommand(hub, code), "command_windows": ""}
+	if hub != "" {
+		out["command_windows"] = windowsCommand(hub, "UF_JOIN", code)
+	}
 	if strings.HasPrefix(strings.ToLower(hub), "http://") {
 		out["warning"] = plainHTTPWarning
 	}

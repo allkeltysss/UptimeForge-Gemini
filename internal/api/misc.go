@@ -556,6 +556,21 @@ func (s *Server) installScript(w http.ResponseWriter, r *http.Request) {
 		"__RELEASES_URL__", shellQuote(ReleasesURL)).Replace(installScript)))
 }
 
+//go:embed install-agent.ps1
+var installPS1Text string
+
+// installPS1 is installScript for Windows. text/plain: Invoke-RestMethod
+// hands it over as one string.
+func (s *Server) installPS1(w http.ResponseWriter, r *http.Request) {
+	hub := s.hubURL(r)
+	if hub == "" {
+		http.Error(w, "bad Host header: set UF_PUBLIC_URL", http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Write([]byte(strings.ReplaceAll(installPS1Text, "__HUB_URL__", psQuote(hub))))
+}
+
 var agentFile = regexp.MustCompile(`^uptimeforge-agent_(linux|windows|darwin)_(amd64|arm64|armv7|mips|mipsle)(\.exe)?$`)
 
 // download serves agent binaries bundled with the hub, so installs work

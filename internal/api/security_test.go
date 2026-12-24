@@ -541,7 +541,7 @@ func TestInstallWarnsAboutPlainHTTP(t *testing.T) {
 	if in.Warning == "" {
 		t.Fatal("no warning for a plain http hub")
 	}
-	for name, cmd := range map[string]string{"script": in.Script, "docker": in.Docker, "binary": in.Binary, "compose_cmd": in.ComposeCmd} {
+	for name, cmd := range map[string]string{"script": in.Script, "docker": in.Docker, "binary": in.Binary, "compose_cmd": in.ComposeCmd, "windows": in.Windows} {
 		if !strings.Contains(cmd, "WARNING") {
 			t.Errorf("%s does not warn: %s", name, cmd)
 		}

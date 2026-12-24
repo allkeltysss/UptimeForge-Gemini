@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -16,7 +17,8 @@ import (
 )
 
 // The launcher never updates itself: it is the binary the agent was
-// installed with (the Docker image, the systemd unit's binary), and it keeps
+// installed with (the Docker image, the systemd unit's or the Windows
+// service's binary), and it keeps
 // running whatever version it starts. So its contract with the agents it
 // starts is frozen; a future agent must keep honouring it, and a future
 // launcher must keep offering it:
@@ -36,9 +38,9 @@ import (
 // <state>/current) and restart the agent; Choose then picks the previous
 // version, else the builtin.
 //
-// Only launcher installs update themselves (Docker, systemd). A plain binary
-// started by hand, Windows and macOS installs and OpenWrt/Entware (no
-// launcher: flash wear) are updated by hand or reinstalled.
+// Only launcher installs update themselves (Docker, systemd, the Windows
+// service). A plain binary started by hand, macOS installs and
+// OpenWrt/Entware (no launcher: flash wear) are updated by hand or reinstalled.
 
 const (
 	// HealthWait is how long a newly installed version has, from its first
@@ -81,8 +83,14 @@ func Choose(stateDir, builtin, builtinVersion string) (path, version string) {
 // HealthWait of its first start is killed, marked bad and replaced by the
 // next choice; crashes in that window count toward the same deadline.
 func Launch(ctx context.Context, stateDir, builtin string, args []string) error {
+	return LaunchTo(ctx, stateDir, builtin, args, nil)
+}
+
+// LaunchTo is Launch with the child's output copied to out: a Windows
+// service has no stdout to share. A nil out shares the launcher's own.
+func LaunchTo(ctx context.Context, stateDir, builtin string, args []string, out io.Writer) error {
 	l := &launcher{
-		stateDir: stateDir, builtin: builtin, builtinVersion: version.Version, args: args,
+		stateDir: stateDir, builtin: builtin, builtinVersion: version.Version, args: args, out: out,
 		healthWait: HealthWait, minBackoff: time.Second, maxBackoff: 30 * time.Second, stable: time.Minute,
 		log: slog.Default(),
 	}
@@ -92,6 +100,7 @@ func Launch(ctx context.Context, stateDir, builtin string, args []string) error 
 type launcher struct {
 	stateDir, builtin, builtinVersion string
 	args                              []string
+	out                               io.Writer // the child's output; nil: this process's stdout and stderr
 	healthWait                        time.Duration
 	minBackoff, maxBackoff, stable    time.Duration
 	log                               *slog.Logger
@@ -190,6 +199,9 @@ func (l *launcher) runChild(ctx context.Context, path, v string, deadline time.T
 	// agent.Config.LauncherBuiltin).
 	cmd.Env = append(os.Environ(), "UF_LAUNCHER=1", "UF_LAUNCHER_BUILTIN="+l.builtinVersion)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if l.out != nil {
+		cmd.Stdout, cmd.Stderr = l.out, l.out
+	}
 	cmd.SysProcAttr = childAttr()
 	if err := cmd.Start(); err != nil {
 		return -1, fmt.Errorf("%w: %w", errStart, err)

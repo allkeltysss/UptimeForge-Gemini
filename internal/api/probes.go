@@ -150,6 +150,7 @@ type Install struct {
 	ComposeCmd string `json:"compose_cmd"` // one paste: writes compose.yml and starts it
 	Script     string `json:"script"`
 	Docker     string `json:"docker"`
+	Windows    string `json:"windows"` // PowerShell, as administrator
 	Binary     string `json:"binary"`
 	// Warning is set when the hub URL is plain http: the token and the
 	// agent download cross the network in the clear.
@@ -259,6 +260,7 @@ func (s *Server) installFor(hubURL, token string, fw bool) *Install {
 		in.Warning = plainHTTPWarning
 		note := "# " + plainHTTPWarning + "\n"
 		in.Script, in.Docker, in.Binary, in.ComposeCmd = note+in.Script, note+in.Docker, note+in.Binary, note+in.ComposeCmd
+		in.Windows = note + in.Windows
 	}
 	return in
 }
@@ -278,7 +280,8 @@ func (s *Server) installCommands(hubURL, token string, fw bool) *Install {
 			shellWord(hubURL+"/install.sh"), scriptEnv, shellWord(hubURL), shellWord(token)),
 		Docker: pingPrefix + fmt.Sprintf("docker run -d --name uptimeforge-agent --restart unless-stopped --network host %s-v uptimeforge-agent-state:/state -e UF_HUB=%s -e UF_TOKEN=%s %s",
 			dockerPriv, shellWord(hubURL), shellWord(token), image),
-		Binary: fmt.Sprintf("uptimeforge-agent --hub %s --token %s", shellWord(hubURL), shellWord(token)),
+		Windows: windowsCommand(hubURL, "UF_TOKEN", token),
+		Binary:  fmt.Sprintf("uptimeforge-agent --hub %s --token %s", shellWord(hubURL), shellWord(token)),
 	}
 }
 

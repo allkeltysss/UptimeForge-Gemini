@@ -4,6 +4,7 @@
 //	uptimeforge-agent --hub https://hub.example.com --token <token>
 //	uptimeforge-agent check 'vless://...'        # one-off check, prints the result
 //	uptimeforge-agent launch --hub ... --token ...  # the agent as an updatable child (signed updates, rollback)
+//	uptimeforge-agent service install --hub ... --token ...  # the same as a Windows service
 package main
 
 import (
@@ -48,6 +49,8 @@ func main() {
 			return
 		case "launch":
 			os.Exit(launch(args[1:]))
+		case "service":
+			os.Exit(service(args[1:]))
 		}
 	}
 
@@ -118,7 +121,7 @@ func agentFlags(fs *flag.FlagSet) flags {
 	return flags{
 		hub:      fs.String("hub", os.Getenv("UF_HUB"), "hub address, e.g. https://hub.example.com (env UF_HUB)"),
 		token:    fs.String("token", os.Getenv("UF_TOKEN"), "probe token shown by the hub (env UF_TOKEN)"),
-		metrics:  fs.Duration("metrics", envDuration("UF_METRICS_INTERVAL", 15*time.Second), "host metrics interval, 0 to disable (env UF_METRICS_INTERVAL)"),
+		metrics:  fs.Duration("metrics", envDuration("UF_METRICS_INTERVAL", defaultMetrics), "host metrics interval, 0 to disable (env UF_METRICS_INTERVAL)"),
 		nics:     fs.String("nic", os.Getenv("UF_NIC"), "comma-separated interfaces counted as traffic; default: all physical (env UF_NIC)"),
 		src:      fs.String("source-ip", os.Getenv("UF_SOURCE_IP"), "local address to reach the hub from; empty tries the host's public addresses in turn when the hub is unreachable, \"off\" never does (env UF_SOURCE_IP)"),
 		insecure: fs.Bool("insecure", os.Getenv("UF_INSECURE") == "1", "allow a hub over plain http/ws beyond loopback: the token and checks then cross the network in clear text (env UF_INSECURE=1)"),
@@ -139,6 +142,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "       uptimeforge-agent --hub https://hub.example.com --join INVITE-CODE [--state-dir DIR]")
 	fmt.Fprintln(os.Stderr, "       uptimeforge-agent check <vless://…|https://…|host:port> [--via socks5://…]")
 	fmt.Fprintln(os.Stderr, "       uptimeforge-agent launch [the flags above]   # runs the agent updatable by the hub")
+	fmt.Fprintln(os.Stderr, "       uptimeforge-agent service install [the flags above]   # Windows: runs it as a service")
 }
 
 // parseLaunch checks the agent flags given to launch as the agent would and

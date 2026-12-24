@@ -1,5 +1,5 @@
 import { Alert, Autocomplete, Button, Card, Group, Modal, NumberInput, SegmentedControl, Select, Stack, Switch, Tabs, TagsInput, Text, TextInput, Textarea } from '@mantine/core';
-import { IconAlertCircle, IconAlertTriangle, IconBrandDocker, IconBinary, IconTerminal2 } from '@tabler/icons-react';
+import { IconAlertCircle, IconAlertTriangle, IconBrandDocker, IconBinary, IconBrandWindows, IconTerminal2 } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, queryClient, useRemnawave, type ExitView, type Install, type NetworkView, type ProbeConfig, type ServerClass } from '../api';
 import { countryMatches, countryOptions, flag } from '../format';
@@ -35,7 +35,8 @@ const L = {
     compose: 'Docker Compose', compose_oneline: 'Одной командой', compose_hint: 'Вставьте на сервере: создаст /opt/uptimeforge-agent/compose.yml и запустит агента. Нужны Docker и compose.', compose_file: 'Или только compose.yml',
     private_hub: 'Хаб указан как {0}: это внутренний адрес, агенты из других сетей до него не достанут. Задайте публичный адрес в настройках → Public URL и создайте токен заново.',
     script: 'Скрипт', docker: 'Docker', binary: 'Вручную', script_hint: 'Linux с systemd, а также Keenetic (Entware) и OpenWrt.',
-    docker_hint: 'Сеть хоста обязательна — иначе проба смотрит на мир из сети Docker.', binary_hint: 'Бинарники для всех платформ: {0}/download/…',
+    docker_hint: 'Сеть хоста обязательна — иначе проба смотрит на мир из сети Docker.', binary_hint: 'Запуск вручную, без службы. Бинарники для Linux и Windows: {0}/download/…',
+    windows: 'Windows', windows_hint: 'Windows 10/11 или Server 2016 и новее, 64 бита. Вставьте в PowerShell, открытый от имени администратора: агент станет службой, будет запускаться вместе с Windows и сам обновляться с хаба.',
     saved_it: 'Я сохранил', created: 'Проба создана', saved: 'Сохранено',
     geo_busy: 'Определяю страну по адресу прокси…', geo_found: 'Определено по {0} · {1}', geo_unknown: 'Страну {0} определить не удалось', geo_err: 'Страна не определилась: {0}',
     role: 'Чья это машина', r_server: 'Наша инфраструктура', r_checker: 'Агент проверок',
@@ -78,7 +79,8 @@ const L = {
     compose: 'Docker Compose', compose_oneline: 'One command', compose_hint: 'Paste it on the server: it writes /opt/uptimeforge-agent/compose.yml and starts the agent. Needs Docker with compose.', compose_file: 'Or just compose.yml',
     private_hub: 'The hub address is {0}: a private address that agents in other networks cannot reach. Set a public address in Settings → Public URL and create the token again.',
     script: 'Script', docker: 'Docker', binary: 'Manual', script_hint: 'Linux with systemd, plus Keenetic (Entware) and OpenWrt.',
-    docker_hint: 'Host networking is required — otherwise the probe sees the world from Docker’s network.', binary_hint: 'Binaries for every platform: {0}/download/…',
+    docker_hint: 'Host networking is required — otherwise the probe sees the world from Docker’s network.', binary_hint: 'Started by hand, not as a service. Binaries for Linux and Windows: {0}/download/…',
+    windows: 'Windows', windows_hint: '64-bit Windows 10/11 or Server 2016 and newer. Paste it into PowerShell opened as administrator: the agent becomes a service that starts with Windows and updates itself from the hub.',
     saved_it: 'I saved it', created: 'Probe created', saved: 'Saved',
     geo_busy: 'Finding the country of the proxy…', geo_found: 'Found from {0} · {1}', geo_unknown: 'No country known for {0}', geo_err: 'Country not found: {0}',
     role: 'Whose machine', r_server: 'Our infrastructure', r_checker: 'Checker agent',
@@ -123,6 +125,7 @@ export function InstallPanel({ install, hubURL }: { install: Install; hubURL: st
           <Tabs.Tab value="compose" leftSection={<IconBrandDocker size={15} />}>{t('compose')}</Tabs.Tab>
           <Tabs.Tab value="script" leftSection={<IconTerminal2 size={15} />}>{t('script')}</Tabs.Tab>
           <Tabs.Tab value="docker" leftSection={<IconBrandDocker size={15} />}>{t('docker')}</Tabs.Tab>
+          <Tabs.Tab value="windows" leftSection={<IconBrandWindows size={15} />}>{t('windows')}</Tabs.Tab>
           <Tabs.Tab value="binary" leftSection={<IconBinary size={15} />}>{t('binary')}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="compose">
@@ -136,6 +139,7 @@ export function InstallPanel({ install, hubURL }: { install: Install; hubURL: st
         </Tabs.Panel>
         <Tabs.Panel value="script"><Stack gap={6}><CopyBlock value={install.script} /><Text size="xs" c="dimmed">{t('script_hint')}</Text></Stack></Tabs.Panel>
         <Tabs.Panel value="docker"><Stack gap={6}><CopyBlock value={install.docker} /><Text size="xs" c="dimmed">{t('docker_hint')}</Text></Stack></Tabs.Panel>
+        <Tabs.Panel value="windows"><Stack gap={6}><CopyBlock value={install.windows} /><Text size="xs" c="dimmed">{t('windows_hint')}</Text></Stack></Tabs.Panel>
         <Tabs.Panel value="binary"><Stack gap={6}><CopyBlock value={install.binary} /><Text size="xs" c="dimmed">{t('binary_hint', hubURL)}</Text></Stack></Tabs.Panel>
       </Tabs>
     </Stack>

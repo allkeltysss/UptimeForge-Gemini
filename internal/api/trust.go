@@ -244,6 +244,22 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+// psQuote makes s one PowerShell string that expands to nothing. PowerShell
+// takes the typographic single quotes for the plain one.
+func psQuote(s string) string {
+	return "'" + psQuotes.ReplaceAllString(s, "$0$0") + "'"
+}
+
+var psQuotes = regexp.MustCompile("['\u2018\u2019\u201a\u201b]")
+
+// windowsCommand is what installs the agent on Windows, pasted into
+// PowerShell; env is UF_TOKEN or UF_JOIN. An older Windows Server offers
+// TLS 1.0 unless told otherwise.
+func windowsCommand(hubURL, env, value string) string {
+	return fmt.Sprintf("[Net.ServicePointManager]::SecurityProtocol='Tls12'; $env:%s=%s; irm %s | iex",
+		env, psQuote(value), psQuote(hubURL+"/install.ps1"))
+}
+
 // shellWord quotes s only when sh would otherwise act on it, so commands
 // shown in the UI stay readable.
 func shellWord(s string) string {

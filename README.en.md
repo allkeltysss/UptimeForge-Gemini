@@ -44,7 +44,7 @@ A fork of [UptimeForge](https://github.com/wh3r3ar3you/UptimeForge) by wh3r3ar3y
 
 Install the hub as in [Quick start](#-quick-start): the compose files here already name the fork's image. What matters is that the hub runs the **fork's** image: the agent the UI's install commands install comes from the hub image.
 
-Add nodes as usual: *Servers & probes → Add probe*. The commands (compose, `docker run`, the script) install the fork's agent.
+Add nodes as usual: *Servers & probes → Add probe*. The commands (compose, `docker run`, the script, Windows) install the fork's agent.
 
 > **`intoxxx/uptimeforge-agent` in an install command?** The hub is not on the fork's image, or on an old fork build (before 13 December 2026). Check which image compose sees — `docker-compose.override.yml` and `COMPOSE_FILE` in `.env` count too:
 >
@@ -60,6 +60,7 @@ Add nodes as usual: *Servers & probes → Add probe*. The commands (compose, `do
 - **Hub:** `docker compose pull && docker compose up -d`.
 - **Nodes** update from the hub by themselves once [auto-update is on](#node-auto-update). By hand, on Docker: `cd /opt/uptimeforge-agent && docker compose pull && docker compose up -d` — one snippet for all nodes.
 - **Nodes installed by the script (systemd):** run the install command from the UI again; the binary comes from the updated hub.
+- **Windows:** updates from the hub by itself, like the nodes. By hand: run the command from the *Windows* tab again.
 - **The firewall on nodes you already have:** a new image is not enough, the agent needs `NET_ADMIN`. The two compose lines and the systemd drop-in are in [docs/firewall.md](docs/firewall.md). Nothing to change if you do not use the firewall.
 
 ### Node auto-update
@@ -81,7 +82,7 @@ From then on update only the hub: it moves the nodes itself, one first, 10% more
 
 - **The key is the right to run programs on every node.** Do not publish it or send it to anyone.
 - **The key is lost or changed:** old agents refuse the new signature ("Did not update"). Set the new secret, rebuild the images and update the nodes by hand once more.
-- **Always by hand:** agents on Windows, macOS, OpenWrt and Entware, and the agent image itself (Alpine, `nft`): auto-update replaces the agent program only.
+- **Always by hand:** agents on macOS, OpenWrt and Entware, and the agent image itself (Alpine, `nft`): auto-update replaces the agent program only.
 - **Going back to upstream's images:** the fork's versions are newer than any of upstream's, so a stored update of the fork would run inside upstream's image too. Delete it before changing the image: `docker exec uptimeforge-agent rm -f /state/current /state/previous`.
 
 ### Moving from upstream
@@ -194,18 +195,36 @@ Google refreshes its geo data from time to time, and a node abroad can wake up "
 - **Load.** The interval is set in the check (*Schedule and alerting → Interval*); left empty, it is longer than for other checks, since Google rate-limits. A node Google keeps placing in Russia is asked again on that interval, not every 20 seconds as a failed check usually is: the answer would be the same.
 - **Right now.** *Tools → Config checker → Google region (Gemini)* runs it from any probes at once and shows the region for each probe, per exit IP when it has them.
 
+### Agent on Windows
+
+64-bit Windows 10/11 and Windows Server 2016 or newer. The command is on the **Windows** tab of the agent's install window and, for invites, in *Add a point*. Run it in PowerShell opened **as administrator**:
+
+```powershell
+$env:UF_TOKEN='<TOKEN>'; irm https://status.example.com/install.ps1 | iex   # a server
+$env:UF_JOIN='<CODE>'; irm https://status.example.com/install.ps1 | iex     # an invite
+```
+
+The script takes the agent from the hub itself, checks its sha256 and installs the service `UptimeForgeAgent`: it starts with Windows, restarts after a failure and updates itself from the hub. The service runs under an account of its own without administrator rights. The token, updates and log (`agent.log`) are in `C:\Program Files\UptimeForge\Agent\state`, open only to administrators and the service. The program carries no Microsoft-trusted signature, so an antivirus may ask about it. A VPN turned on on the computer changes the network the checks run from. The hub's firewall does not work on Windows.
+
+```powershell
+Get-Service UptimeForgeAgent                                                          # state
+Get-Content "$env:ProgramFiles\UptimeForge\Agent\state\agent.log" -Tail 50            # log
+& "$env:ProgramFiles\UptimeForge\Agent\uptimeforge-agent.exe" service uninstall      # remove the service and its token
+Remove-Item -Recurse "$env:ProgramFiles\UptimeForge"                                  # remove the program
+```
+
 ## 🔄 Agent auto-update
 
 > In the fork auto-update works with a signing key of its own, which has to be turned on once: see [Node auto-update](#node-auto-update).
 
-Agents installed from 0.2.0 on run under a small **launcher** (`uptimeforge-agent launch`: the Docker entrypoint, the systemd `ExecStart`) and update themselves from the hub.
+Agents installed from 0.2.0 on run under a small **launcher** (`uptimeforge-agent launch`: the Docker entrypoint, the systemd `ExecStart`, the Windows service) and update themselves from the hub.
 
 - **Signed releases.** The release workflow signs `checksums.txt` with an ed25519 key (`checksums.txt.sig`); the public key is built into the agent. An agent installs a binary only if the signature verifies, its sha256 is in the signed list and that list belongs to the version it was told (it names the release archive of that version), and only a version newer than the one it runs; any failed check leaves the old version running and the error visible in the UI. The hub image takes the agent binaries and the signature from the release of the same version, so the hub serves exactly the signed files. A hub without `checksums.txt.sig` in its agents dir rolls nothing out and says so in *Settings*.
 - **Rollback.** The new version must connect to the hub within 2 minutes; otherwise the launcher marks it bad and goes back to the previous one. The hub does not send that version to the agent again in this hub run; after a hub restart it may try once more.
 - **Manual rollback.** On the agent's machine append the version to `<state>/bad` (one per line), or delete `<state>/current`, and restart the agent: the launcher starts the previous version or the one it was installed with. The state dir is `/state` in Docker and `/var/lib/uptimeforge-agent` under systemd.
 - **Staged rollout.** The hub moves agents to its own version in steps: 1 agent, then 10%, then the rest, with a 10-minute soak between steps; the first two steps take agents on your servers before checkers. If an agent does not come back on the new version, keeps restarting on it or is back on an older one, the rollout halts and one `update:agents` incident (warning) names the agents; look at them and press *Resume* in *Settings*. A checker that is switched off does not halt anything: its step goes on without it.
 - **Mode.** *Settings → General*: update `all` agents, only `checkers`, or `off` (`agent_update: all|checkers|off` in the config file; default `all`). The same block shows the rollout: version, step, how many are updated, errors.
-- **What does not update itself.** Agents installed before 0.2.0 are marked "needs reinstall". A plain binary started by hand, Windows and macOS installs, and OpenWrt and Entware (no launcher: flash wear) do not self-update: update them by hand or reinstall. The hub image carries Linux agents only, so agents of other platforms are listed as having no build. A hub built as `dev` rolls nothing out, and dev builds never update themselves.
+- **What does not update itself.** Agents installed before 0.2.0 are marked "needs reinstall". A plain binary started by hand, macOS installs, and OpenWrt and Entware (no launcher: flash wear) do not self-update: update them by hand or reinstall. The hub image carries agents for Linux and Windows only, so agents of other platforms are listed as having no build. A hub built as `dev` rolls nothing out, and dev builds never update themselves.
 
 For maintainers: the release key is generated with `go run ./tools/sign keygen`; its private half lives only in the `UF_RELEASE_KEY` repository secret, and `tools/sign` refuses a key that is not in `internal/update/keys.go`. The launcher never updates itself: it is the binary the agent was installed with, so its contract with the agents it starts is frozen (`UF_LAUNCHER`, `UF_LAUNCHER_BUILTIN`, exit code 75, the `connected-<version>` marker, the state dir layout; see `internal/update/launcher.go`).
 
