@@ -734,6 +734,31 @@ export const useBans = () => useQuery({ queryKey: ['bans'], queryFn: () => api<{
 export const useBanHistory = (id: number | null, days = 30) =>
   useQuery({ enabled: id != null, queryKey: ['bans', 'history', id, days], queryFn: () => api<{ events: BanEvent[]; results: BanResult[] }>('GET', `/api/v1/bans/${id}/history?days=${days}`) });
 
+// Spare IPs of the VPN nodes (Failover page).
+export interface FailoverPool { node: string; enabled: boolean; ips: string[]; mode?: 'tls' | 'connect'; port?: number; sni?: string }
+export interface FailoverSettings {
+  paused?: boolean; probes?: string[]; ban_at?: 'majority' | 'all' | 'any'; every?: string; spare_every?: string;
+  confirm_after?: string; control?: string; pools: FailoverPool[];
+}
+export interface FailoverPoint { id: string; name: string; usable: boolean }
+export interface FailoverIP {
+  ip: string; hosts: { uuid: string; remark: string; port: number; disabled?: boolean }[];
+  verdict: BanVerdict; since?: string; last_run?: string; points: BanPoint[];
+}
+export interface FailoverNode {
+  uuid: string; name: string; address: string; country?: string; connected: boolean; disabled?: boolean;
+  panel_ips: { ip: string; status: string }[]; pool?: FailoverPool; check?: { mode: 'tls' | 'connect'; port: number; sni?: string };
+  note?: 'no_node' | 'disabled' | 'no_check' | 'no_points' | 'unused'; running?: boolean; ips: FailoverIP[]; points: FailoverPoint[];
+}
+export interface FailoverEvent {
+  at: string; node: string; name: string; kind: 'switched' | 'manual' | 'stuck' | 'down' | 'failed' | 'recovered' | 'spares_out' | 'panel';
+  from?: string; to?: string; hosts?: string[]; error?: string;
+}
+export interface FailoverView {
+  configured: boolean; error?: string; settings: FailoverSettings; points: FailoverPoint[]; nodes: FailoverNode[]; history: FailoverEvent[];
+}
+export const useFailover = () => useQuery({ queryKey: ['failover'], queryFn: () => api<FailoverView>('GET', '/api/v1/failover'), refetchInterval: 10_000 });
+
 // Central firewall (Firewall page).
 export interface ProbeFirewall { enabled: boolean; categories?: string[]; log_only_ports?: number[]; allow?: string[] }
 export interface FirewallCounter {

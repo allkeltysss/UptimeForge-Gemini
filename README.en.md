@@ -33,6 +33,7 @@ A fork of [UptimeForge](https://github.com/wh3r3ar3you/UptimeForge) by wh3r3ar3y
 |---|---|---|
 | **Google region (Gemini) check** | no | yes: the country Google places each node in and whether Gemini works there, with an alert when a node turns "Russian". [More](#-google-region-and-gemini) |
 | **Exit IPs of a server** | no | *Servers → server settings → Exit IPs (IPv4)* (`exit_ips` in the config): the Gemini check asks Google from each address |
+| **Banned IPs replaced** | no | *Spare IPs*: a list of IPs per node, checked from Russia; on a ban the next working IP is put into the Remnawave hosts by itself. [More](docs/ip-failover.md) |
 | **Images** | Docker Hub `intoxxx/uptimeforge-hub`, `intoxxx/uptimeforge-agent`, per release | ghcr.io `ghcr.io/allkeltysss/uptimeforge-hub`, `ghcr.io/allkeltysss/uptimeforge-agent`, after every merge to `main` ([images.yml](.github/workflows/images.yml)) |
 | **Tags** | the release number (`0.7.0`) and `latest` | `latest` and `gemini-<commit>`, to pin a build |
 | **Agent in the install commands** | `intoxxx/uptimeforge-agent` of the hub's version | the fork's agent: the hub image has `ghcr.io/allkeltysss/uptimeforge-agent:latest` built in, overridden by `UF_AGENT_IMAGE`. The `install.sh` script takes an agent binary built from the fork's code from the hub itself |

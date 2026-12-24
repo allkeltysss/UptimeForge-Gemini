@@ -33,6 +33,7 @@
 |---|---|---|
 | **Проверка «Регион Google (Gemini)»** | нет | есть: к какой стране Google относит каждую ноду и доступен ли там Gemini, с тревогой, когда нода «стала российской». [Подробнее](#-регион-google-и-gemini) |
 | **IP выхода у сервера** | нет | *Серверы → настройки сервера → IP выхода (IPv4)* (`exit_ips` в конфиге): проверка Gemini спрашивает Google с каждого адреса |
+| **Автозамена забаненных IP** | нет | *Запасные IP*: список IP у каждой ноды, проверка из РФ, и при бане в хостах Remnawave сам ставится следующий живой IP. [Подробнее](docs/ip-failover.ru.md) |
 | **Образы** | Docker Hub `intoxxx/uptimeforge-hub`, `intoxxx/uptimeforge-agent`, по релизам | ghcr.io `ghcr.io/allkeltysss/uptimeforge-hub`, `ghcr.io/allkeltysss/uptimeforge-agent`, после каждого слияния в `main` ([images.yml](.github/workflows/images.yml)) |
 | **Теги** | номер релиза (`0.7.0`) и `latest` | `latest` и `gemini-<коммит>`, чтобы закрепить сборку |
 | **Агент в командах установки** | `intoxxx/uptimeforge-agent` той же версии, что хаб | агент форка: в образ хаба вшит `ghcr.io/allkeltysss/uptimeforge-agent:latest`, переопределяется `UF_AGENT_IMAGE`. Скрипт `install.sh` берёт бинарник агента, собранный из кода форка, у самого хаба |
