@@ -1,13 +1,12 @@
 name: ci
 on:
   push:
-    branches: [main, claude/gracious-albattani-5newx9]
+    branches: [main]
   pull_request:
   workflow_call:
 
 jobs:
   go:
-    if: github.ref_name != 'claude/gracious-albattani-5newx9'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -50,7 +49,6 @@ jobs:
       - run: go test ./cmd/uptimeforge-agent ./internal/update
 
   web:
-    if: github.ref_name != 'claude/gracious-albattani-5newx9'
     runs-on: ubuntu-latest
     defaults:
       run:
