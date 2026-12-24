@@ -10,6 +10,13 @@
 // update.ReleaseKeys) before writing the .sig: no agent could install such a
 // release. A test release signed with a throwaway key names that key in
 // UF_RELEASE_PUBKEYS.
+//
+// UF_RELEASE_KEY may also be 32 random bytes in base64 (openssl rand
+// -base64 32), the seed of a key: a fork's owner needs no Go to make one.
+// Two more commands are for the fork's image build (Dockerfile, images.yml):
+//
+//	UF_RELEASE_KEY=<private base64> go run ./tools/sign pubkey   # its public base64 -> stdout
+//	UF_RELEASE_KEY=<private base64> go run ./tools/sign agents <dir> <version>   # checksums.txt and .sig for the agents in dir
 package main
 
 import (
@@ -27,7 +34,7 @@ import (
 	"github.com/wh3r3ar3you/uptimeforge/internal/update"
 )
 
-const usage = "usage: sign keygen | sign <file> | sign verify <file>"
+const usage = "usage: sign keygen | sign pubkey | sign <file> | sign verify <file> | sign agents <dir> <version>"
 
 func main() {
 	if err := run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr); err != nil {
@@ -40,9 +47,13 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) er
 	switch {
 	case len(args) == 1 && args[0] == "keygen":
 		return keygen(stdout, stderr)
+	case len(args) == 1 && args[0] == "pubkey":
+		return pubkey(getenv("UF_RELEASE_KEY"), stdout)
+	case len(args) == 3 && args[0] == "agents":
+		return signAgents(args[1], args[2], getenv("UF_RELEASE_KEY"), getenv("UF_RELEASE_PUBKEYS"), stdout)
 	case len(args) == 2 && args[0] == "verify":
 		return verify(args[1], getenv("UF_RELEASE_PUBKEYS"), stdout)
-	case len(args) == 1 && args[0] != "verify":
+	case len(args) == 1 && args[0] != "verify" && args[0] != "agents":
 		return sign(args[0], getenv("UF_RELEASE_KEY"), getenv("UF_RELEASE_PUBKEYS"))
 	}
 	return errors.New(usage)
@@ -90,8 +101,11 @@ func parsePrivateKey(s string) (ed25519.PrivateKey, error) {
 		return nil, errors.New("UF_RELEASE_KEY is not set")
 	}
 	raw, err := base64.StdEncoding.DecodeString(string(bytes.TrimSpace([]byte(s))))
+	if err == nil && len(raw) == ed25519.SeedSize {
+		return ed25519.NewKeyFromSeed(raw), nil
+	}
 	if err != nil || len(raw) != ed25519.PrivateKeySize {
-		return nil, fmt.Errorf("UF_RELEASE_KEY is not base64 of a %d-byte Ed25519 private key", ed25519.PrivateKeySize)
+		return nil, fmt.Errorf("UF_RELEASE_KEY is not base64 of a %d-byte Ed25519 private key or its %d-byte seed", ed25519.PrivateKeySize, ed25519.SeedSize)
 	}
 	priv := ed25519.PrivateKey(raw)
 	// The key is seed+public: a corrupted public half would sign with a key

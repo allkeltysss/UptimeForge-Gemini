@@ -17,9 +17,12 @@ ARG VERSION=dev
 # (a fork's own, e.g. ghcr.io/owner/uptimeforge-agent:latest); empty: the
 # upstream image of VERSION. UF_AGENT_IMAGE overrides it at run time.
 ARG AGENT_IMAGE=
+# RELEASE_PUBKEY is the public half of the key a fork signs its agents with
+# (see the agents stage); empty: the agents trust upstream's release keys.
+ARG RELEASE_PUBKEY=
 ARG TARGETOS TARGETARCH
 ENV CGO_ENABLED=0
-RUN LDFLAGS="-s -w -X github.com/wh3r3ar3you/uptimeforge/internal/version.Version=${VERSION} -X github.com/wh3r3ar3you/uptimeforge/internal/version.AgentImage=${AGENT_IMAGE}" && \
+RUN LDFLAGS="-s -w -X github.com/wh3r3ar3you/uptimeforge/internal/version.Version=${VERSION} -X github.com/wh3r3ar3you/uptimeforge/internal/version.AgentImage=${AGENT_IMAGE} -X github.com/wh3r3ar3you/uptimeforge/internal/version.ReleaseKey=${RELEASE_PUBKEY}" && \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "$LDFLAGS" -o /out/uptimeforge-hub ./cmd/uptimeforge-hub && \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "$LDFLAGS" -o /out/uptimeforge-agent ./cmd/uptimeforge-agent && \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "$LDFLAGS" -o /out/uptimeforge-status ./cmd/uptimeforge-status
@@ -33,7 +36,9 @@ RUN LDFLAGS="-s -w -X github.com/wh3r3ar3you/uptimeforge/internal/version.Versio
 # release binaries with checksums.txt and checksums.txt.sig, and fails the build
 # if anything is missing, a sha256 differs or the signature is not by a release
 # key built into the agent. Without it the agents are built from source: a
-# development image with no signature.
+# development image with no signature, unless the build is given a key of its
+# own (a fork's: the release_key secret and its public half, RELEASE_PUBKEY),
+# which signs them. The key is mounted for that one step and stays in no layer.
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS agents
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -41,18 +46,23 @@ RUN go mod download
 COPY . .
 ARG VERSION=dev
 ARG AGENTS_FROM=
+ARG RELEASE_PUBKEY=
 ENV CGO_ENABLED=0
-RUN mkdir -p /out/agents && \
+RUN --mount=type=secret,id=release_key mkdir -p /out/agents && \
     if [ -n "$AGENTS_FROM" ]; then \
       apk add --no-cache curl && sh deploy/fetch-agents.sh "$AGENTS_FROM" /out/agents; \
     else \
-      LDFLAGS="-s -w -X github.com/wh3r3ar3you/uptimeforge/internal/version.Version=${VERSION}" && \
+      LDFLAGS="-s -w -X github.com/wh3r3ar3you/uptimeforge/internal/version.Version=${VERSION} -X github.com/wh3r3ar3you/uptimeforge/internal/version.ReleaseKey=${RELEASE_PUBKEY}" && \
       for t in amd64:amd64: arm64:arm64: armv7:arm:7 mips:mips: mipsle:mipsle:; do \
         name=${t%%:*}; rest=${t#*:}; arch=${rest%%:*}; arm=${rest#*:}; \
         case $name in amd64|arm64) tags="";; *) tags=lite;; esac; \
         GOOS=linux GOARCH=$arch GOARM=$arm GOMIPS=softfloat go build -trimpath -ldflags "$LDFLAGS" \
           -tags "$tags" -o /out/agents/uptimeforge-agent_linux_$name ./cmd/uptimeforge-agent || exit 1; \
-      done; \
+      done && \
+      if [ -n "$RELEASE_PUBKEY" ]; then \
+        UF_RELEASE_KEY="$(cat /run/secrets/release_key)" UF_RELEASE_PUBKEYS="$RELEASE_PUBKEY" \
+          go run ./tools/sign agents /out/agents "$VERSION"; \
+      fi; \
     fi
 
 FROM alpine:3.22 AS base

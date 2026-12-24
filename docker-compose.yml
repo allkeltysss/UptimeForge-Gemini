@@ -24,7 +24,7 @@ services:
   hub:
     # This fork's hub (.github/workflows/images.yml), which installs the fork's
     # agent. Upgrade: docker compose pull && docker compose up -d. UF_VERSION
-    # in .env pins a build (gemini-<commit>); unset is latest.
+    # in .env pins a build (gemini-<commit> or its version); unset is latest.
     image: ghcr.io/allkeltysss/uptimeforge-hub:${UF_VERSION:-latest}
     restart: unless-stopped
     depends_on:

@@ -35,9 +35,9 @@ A fork of [UptimeForge](https://github.com/wh3r3ar3you/UptimeForge) by wh3r3ar3y
 | **Exit IPs of a server** | no | *Servers → server settings → Exit IPs (IPv4)* (`exit_ips` in the config): the Gemini check asks Google from each address |
 | **Banned IPs replaced** | no | *Spare IPs*: a list of IPs per node, checked from Russia; on a ban the next working IP is put into the Remnawave hosts by itself. [More](docs/ip-failover.md) |
 | **Images** | Docker Hub `intoxxx/uptimeforge-hub`, `intoxxx/uptimeforge-agent`, per release | ghcr.io `ghcr.io/allkeltysss/uptimeforge-hub`, `ghcr.io/allkeltysss/uptimeforge-agent`, after every merge to `main` ([images.yml](.github/workflows/images.yml)) |
-| **Tags** | the release number (`0.7.0`) and `latest` | `latest` and `gemini-<commit>`, to pin a build |
+| **Tags** | the release number (`0.7.0`) and `latest` | `latest`, `gemini-<commit>` and, for a signed build, its version (`2026.1224.1031`), to pin a build |
 | **Agent in the install commands** | `intoxxx/uptimeforge-agent` of the hub's version | the fork's agent: the hub image has `ghcr.io/allkeltysss/uptimeforge-agent:latest` built in, overridden by `UF_AGENT_IMAGE`. The `install.sh` script takes an agent binary built from the fork's code from the hub itself |
-| **Agent auto-update from the hub** | yes: signed releases, rolled out in stages | **no**: updates are signed with upstream's key, which the fork does not have. Agents are updated by hand (see below) |
+| **Agent auto-update from the hub** | yes: signed releases, rolled out in stages | yes, with a signing key of its own that [the fork's owner turns on once](#node-auto-update). Without the key agents are updated by hand |
 | **UI speed** | the dashboard, the checks list and a check's page read a day of raw samples on every poll | a day's uptime and the pulse bars come from the 5-minute rollups and are cached, the menu badge counts come from the hub's memory: pages open several times faster with thousands of checks |
 
 ### Install
@@ -58,9 +58,31 @@ Add nodes as usual: *Servers & probes → Add probe*. The commands (compose, `do
 ### Updating
 
 - **Hub:** `docker compose pull && docker compose up -d`.
-- **Docker nodes:** do not update themselves ([Agent auto-update](#-agent-auto-update) does not apply to the fork). On each node: `cd /opt/uptimeforge-agent && docker compose pull && docker compose up -d` — one snippet for all nodes.
+- **Nodes** update from the hub by themselves once [auto-update is on](#node-auto-update). By hand, on Docker: `cd /opt/uptimeforge-agent && docker compose pull && docker compose up -d` — one snippet for all nodes.
 - **Nodes installed by the script (systemd):** run the install command from the UI again; the binary comes from the updated hub.
 - **The firewall on nodes you already have:** a new image is not enough, the agent needs `NET_ADMIN`. The two compose lines and the systemd drop-in are in [docs/firewall.md](docs/firewall.md). Nothing to change if you do not use the firewall.
+
+### Node auto-update
+
+An agent installs only what is signed by a key it knows. The fork does not have upstream's key, so it signs its agents with its own. To turn it on, once:
+
+1. Make a key on any computer or server and keep a copy where you keep passwords:
+
+   ```sh
+   openssl rand -base64 32
+   ```
+
+2. On GitHub, in the fork, open *Settings → Secrets and variables → Actions → New repository secret*. The name is `UF_RELEASE_KEY`, the value is the key.
+3. Rebuild the images: *Actions → images → Run workflow* on the `main` branch (or merge anything into `main`).
+4. Update the hub: `docker compose pull && docker compose up -d`. Instead of `gemini-…` it now shows a version such as `2026.1224.1031`: the year, the month and day, the commit's time in UTC.
+5. Update every node by hand **one more time** (the commands above): this gives the agents the new key. *Settings → General → Agent auto-update* lists the ones still to do under "Update by hand or reinstall".
+
+From then on update only the hub: it moves the nodes itself, one first, 10% more after 10 minutes without a break, then the rest. Rollback and modes are in [Agent auto-update](#-agent-auto-update).
+
+- **The key is the right to run programs on every node.** Do not publish it or send it to anyone.
+- **The key is lost or changed:** old agents refuse the new signature ("Did not update"). Set the new secret, rebuild the images and update the nodes by hand once more.
+- **Always by hand:** agents on Windows, macOS, OpenWrt and Entware, and the agent image itself (Alpine, `nft`): auto-update replaces the agent program only.
+- **Going back to upstream's images:** the fork's versions are newer than any of upstream's, so a stored update of the fork would run inside upstream's image too. Delete it before changing the image: `docker exec uptimeforge-agent rm -f /state/current /state/previous`.
 
 ### Moving from upstream
 
@@ -174,7 +196,7 @@ Google refreshes its geo data from time to time, and a node abroad can wake up "
 
 ## 🔄 Agent auto-update
 
-> Agent auto-update does not work in the fork: see [This fork](#updating).
+> In the fork auto-update works with a signing key of its own, which has to be turned on once: see [Node auto-update](#node-auto-update).
 
 Agents installed from 0.2.0 on run under a small **launcher** (`uptimeforge-agent launch`: the Docker entrypoint, the systemd `ExecStart`) and update themselves from the hub.
 
@@ -281,7 +303,7 @@ docker compose exec postgres pg_dump -U uptimeforge -Fc uptimeforge > uptimeforg
 
 Back up before upgrading: going back to an older version is not supported. The `hub-data` volume only holds caches.
 
-The hub follows `latest`. To pin a fork build, put its tag in `.env` (`UF_VERSION=gemini-<commit>`) and run the same two commands; remove the line to follow `latest` again. Upstream release numbers (`0.7.0`) do not exist for the fork's images. The fork's agents do not update from the hub — see [This fork](#updating).
+The hub follows `latest`. To pin a fork build, put its tag in `.env` (`UF_VERSION=gemini-<commit>` or `UF_VERSION=2026.1224.1031`) and run the same two commands; remove the line to follow `latest` again. Upstream release numbers (`0.7.0`) do not exist for the fork's images. The agents follow the hub when [node auto-update](#node-auto-update) is on; they do not go back to an older version with it.
 
 ## ⚙️ Configuration
 

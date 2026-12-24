@@ -88,10 +88,10 @@ func TestSignRefusesBadKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, key := range map[string]string{
-		"unset":     "",
-		"not b64":   "!!!",
-		"seed only": base64.StdEncoding.EncodeToString(raw[:32]),
-		"mismatch":  base64.StdEncoding.EncodeToString(broken),
+		"unset":    "",
+		"not b64":  "!!!",
+		"cut":      base64.StdEncoding.EncodeToString(raw[:33]),
+		"mismatch": base64.StdEncoding.EncodeToString(broken),
 	} {
 		var out, errOut bytes.Buffer
 		err := run([]string{file}, mapEnv(map[string]string{"UF_RELEASE_KEY": key}), &out, &errOut)

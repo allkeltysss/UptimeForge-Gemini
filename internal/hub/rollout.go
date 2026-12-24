@@ -78,8 +78,9 @@ type RolloutStatus struct {
 	// pending, in flight or being watched, whatever Stage it took. Agents
 	// in Failed or NeedReinstall may remain.
 	Done bool `json:"done"`
-	// NeedReinstall agents are older and do not run under the launcher, so
-	// they cannot update themselves.
+	// NeedReinstall agents are older and do not run under the launcher, or
+	// are fork builds from before it signed them (update.ForkBuild), so they
+	// cannot update themselves.
 	NeedReinstall []string `json:"need_reinstall"`
 	// Blocked says why nothing is sent at all (blockedUnsigned); empty when
 	// the rollout can run.
@@ -217,7 +218,8 @@ func offline(p *probe) bool { return !p.online || p.conn == nil }
 
 // rolloutView sorts the connected agents in scope: on the target, ready to
 // be told, too old to update themselves, or of a platform the hub has no
-// binary for. Agents on a newer or a non-release version are left alone.
+// binary for. Agents on a newer or a non-release version are left alone, but
+// for the fork's unsigned builds, which count as too old.
 // Callers hold h.mu.
 func (h *Hub) rolloutView() (updated int, candidates, reinstall, unsupported []string) {
 	r := &h.roll
@@ -231,6 +233,8 @@ func (h *Hub) rolloutView() (updated int, candidates, reinstall, unsupported []s
 		switch {
 		case v == r.target:
 			updated++
+		case update.ForkBuild(v):
+			reinstall = append(reinstall, id) // once, by hand, to a signed build
 		case !r.older(v):
 		case !p.hello.Launcher:
 			reinstall = append(reinstall, id)
