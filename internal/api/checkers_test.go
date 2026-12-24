@@ -59,9 +59,10 @@ func startHubLogged(t *testing.T) (*app.App, *httptest.Server, *logBuffer) {
 }
 
 type inviteResp struct {
-	Invite  app.Invite `json:"invite"`
-	Code    string     `json:"code"`
-	Command string     `json:"command"`
+	Invite         app.Invite `json:"invite"`
+	Code           string     `json:"code"`
+	Command        string     `json:"command"`
+	CommandWindows string     `json:"command_windows"`
 }
 
 type joinResp struct {
@@ -94,6 +95,9 @@ func TestInviteJoinFlow(t *testing.T) {
 	}
 	if !strings.Contains(inv.Command, "/join.sh") || !strings.Contains(inv.Command, inv.Code) || !strings.HasPrefix(inv.Command, "curl -fsSL ") {
 		t.Fatalf("command %q", inv.Command)
+	}
+	if !strings.HasSuffix(inv.CommandWindows, "/install.ps1' | iex") || !strings.Contains(inv.CommandWindows, "$env:UF_JOIN='"+inv.Code+"'") {
+		t.Fatalf("command for Windows %q", inv.CommandWindows)
 	}
 	if inv.Invite.ID == "" || inv.Invite.Name != "Дом · МТС" || inv.Invite.Trusted || inv.Invite.Used ||
 		inv.Invite.Expires.Sub(inv.Invite.Created) != 24*time.Hour {
