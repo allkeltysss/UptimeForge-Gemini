@@ -4791,6 +4791,21 @@ func TestRolloutModes(t *testing.T) {
 	})
 }
 
+// The fork's builds from before it signed its agents refuse every update:
+// they are listed to be updated by hand and never told to update.
+func TestRolloutForkBuildByHand(t *testing.T) {
+	r := newRollRig(t, rolloutCfg(t, 2, nil))
+	r.connect("a01", "gemini-b58a927", true)
+	r.connect("a02", rollTarget, true)
+	r.start()
+	r.advance(time.Hour)
+	r.tick()
+	r.expectSent()
+	if st := r.h.Rollout(); !slices.Equal(st.NeedReinstall, []string{"a01"}) || st.Pending != 0 || st.Updated != 1 || st.Halted {
+		t.Fatalf("status %+v", st)
+	}
+}
+
 // Agents that cannot update themselves are listed for a reinstall; dev
 // builds and newer versions are left alone.
 func TestRolloutSkipsOldAgents(t *testing.T) {
