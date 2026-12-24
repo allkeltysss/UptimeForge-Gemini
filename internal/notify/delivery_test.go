@@ -333,6 +333,8 @@ func TestReasonTexts(t *testing.T) {
 		{"google_region", "Google region RU (203.0.113.5, 203.0.113.6)", "Google видит регион RU (203.0.113.5, 203.0.113.6), Gemini недоступен", "Google sees region RU (203.0.113.5, 203.0.113.6), no Gemini there"},
 		{"dns_mismatch", "got 10.0.0.1", "подмена DNS", "DNS spoofing"},
 		{"egress", "exit 1.2.3.4", "не тот IP выхода", "wrong exit IP"},
+		{"secret", "no bridge page", "прокси не принял секрет (или неверный хост/путь)", "the proxy refused the secret (or wrong host/path)"},
+		{"decoy", "differs", "прокси отличим от обычного сайта", "the proxy can be told from a plain site"},
 		{"cert_expiring", "in 3 days", "сертификат скоро истечёт", "certificate expires soon"},
 		{"config", "bad link", "ошибка конфигурации: bad link", "config error: bad link"},
 		{"error", "boom", "ошибка: boom", "error: boom"},

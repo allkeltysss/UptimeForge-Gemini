@@ -18,6 +18,7 @@ const L = {
     why_timeout: 'Соединение не устанавливается — похоже на блокировку по IP.',
     why_offline: 'Агент не на связи с хабом. Его проверки исключены из консенсуса.',
     why_never: 'Агент ещё ни разу не подключался к хабу.',
+    why_exit: 'Мобильный прокси вышел в интернет не через купленного оператора. В строгом режиме его проверки не учитываются, пока он не вернётся.',
     why_no_net: 'Базовые проверки не проходят — у пробы пропал интернет. Она исключена из консенсуса, чтобы не было ложных тревог.',
     why_subscription: 'Хаб не может скачать подписку: клиенты не обновят конфиги, а список проверяемых конфигов заморожен.',
     why_google_region: 'Google относит адрес к стране, где Gemini не работает: у клиентов этой ноды его нет. Помогут другой IP, заявка в Google на исправление геолокации или выход в Google через другой сервер.',
@@ -45,6 +46,7 @@ const L = {
     why_timeout: 'Connections never establish — looks like IP blocking.',
     why_offline: 'The agent lost its connection to the hub. Its checks are excluded from consensus.',
     why_never: 'The agent has never connected to the hub.',
+    why_exit: 'The mobile proxy exits through another operator than bought. In strict mode its checks do not count until it is back.',
     why_no_net: 'Baseline checks fail — the probe lost internet. It is excluded from consensus to avoid false alarms.',
     why_subscription: "The hub can't download the subscription: clients can't update configs and the checked config list is frozen.",
     why_google_region: "Google places the address in a country without Gemini: this node's clients cannot use it. A new IP, a geolocation correction request to Google, or reaching Google through another server helps.",
@@ -84,6 +86,7 @@ export function useWhy() {
     if (opts.type === 'subscription') return t('why_subscription');
     if (kind === 'probe_offline') return opts.note === 'never' ? t('why_never') : t('why_offline');
     if (kind === 'probe_no_net') return t('why_no_net');
+    if (kind === 'exit_mismatch') return t('why_exit');
     if (kind === 'host' || opts.type === 'host') {
       const r = lines.find((l) => l.reason?.startsWith('host_'))?.reason;
       return r ? t(`why_${r}` as 'why_host_cpu') : '';
