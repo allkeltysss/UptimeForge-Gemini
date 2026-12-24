@@ -44,7 +44,7 @@ const L = {
     st_title: 'Настройки автозамены', st_paused: 'Пауза', st_probes: 'Точки, которые проверяют', st_probes_hint: 'Пусто: все точки со страной «Россия», кроме самих нод',
     st_ban: 'Когда IP считается забаненным', b_majority: 'не проходит больше чем у половины точек', b_all: 'не проходит ни у одной точки', b_any: 'не проходит хотя бы у одной точки',
     st_every: 'Проверять текущие IP', st_spare: 'Проверять запасные IP', st_confirm: 'Перепроверить бан через', st_control: 'Сайт для проверки самих точек',
-    st_control_hint: 'Если точка не видит ни IP, ни этот сайт, у неё пропал интернет, и её голос не считается', every: 'каждые {0}',
+    st_control_hint: 'Если точка не видит ни IP, ни этот сайт, у неё пропал интернет, и её голос не считается. Лучше HTTPS-сайт с портом 443: через прокси простое подключение ничего не доказывает', every: 'каждые {0}',
     // history
     history: 'Что происходило', when: 'Когда', node: 'Нода', event: 'Событие',
     e_switched: 'Заменён', e_manual: 'Заменён вручную', e_stuck: 'Забанен, замены нет', e_down: 'Похоже, лежит сервер', e_failed: 'Панель не приняла замену',
@@ -75,7 +75,7 @@ const L = {
     st_title: 'Failover settings', st_paused: 'Paused', st_probes: 'Points that check', st_probes_hint: 'Empty: every point with the country Russia, except the nodes themselves',
     st_ban: 'When an IP counts as banned', b_majority: 'fails from more than half of the points', b_all: 'fails from every point', b_any: 'fails from at least one point',
     st_every: 'Check the IPs in use', st_spare: 'Check the spare IPs', st_confirm: 'Check a ban again after', st_control: 'A site to check the points themselves',
-    st_control_hint: 'A point that sees neither the IPs nor this site has lost its internet, and its vote does not count', every: 'every {0}',
+    st_control_hint: 'A point that sees neither the IPs nor this site has lost its internet, and its vote does not count. Better an HTTPS site on port 443: through a proxy a bare connection proves nothing', every: 'every {0}',
     history: 'What happened', when: 'When', node: 'Node', event: 'Event',
     e_switched: 'Replaced', e_manual: 'Replaced by hand', e_stuck: 'Banned, no replacement', e_down: 'The server seems down', e_failed: 'The panel refused the change',
     e_recovered: 'Gets through again', e_spares_out: 'Every spare is banned', e_panel: 'The panel does not list hosts',

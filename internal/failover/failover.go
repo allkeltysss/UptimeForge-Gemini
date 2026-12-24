@@ -85,6 +85,11 @@ func (s *Settings) ControlTarget() bans.Target {
 		t.Address = defaultControl
 		_ = t.Normalize()
 	}
+	// Through a proxy a connection seems up before anything answered: one
+	// that hangs is told from a working one only by the site's own answer.
+	if t.Port == 443 {
+		t.Mode, t.SNI, t.MinBytes = checks.ReachTLS, t.Address, 1
+	}
 	return t
 }
 

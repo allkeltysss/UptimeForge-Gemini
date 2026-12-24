@@ -11,6 +11,16 @@ Each node has a list of IPs its clients may connect to. The hub checks them from
 3. **An IP in the hosts, not a domain.** The hub changes only hosts whose address is an IP of the list. Hosts with a domain are left alone.
 4. **An inbound that listens on every IP of the node** (`listen` empty or `0.0.0.0`) and firewall rules that open the port on each.
 
+### A point through a bought proxy
+
+An agent is not required: *Servers & probes → Add server → Through a proxy*, a link like `socks5://user:pass@host:port` or `http://…`, the country Russia, *Mobile / residential proxy* on.
+
+- Take a proxy on a **home or mobile provider's** network. A "residential" IP that really sits in a datacenter may not be filtered and will show a banned address as alive.
+- Pin the provider (city and operator) and keep the session long. If the exit changes with every connection, the checks contradict each other.
+- The proxy must let you reach the node's IP and port, and `ya.ru:443`. If it does not open `ya.ru`, the point's vote does not count: set another site in the page's settings.
+- Test the point on an IP that is surely banned: it must say *Banned*.
+- By default the proxy also gets every other check of the hub that has no points chosen. To save traffic set *Checks at most every* on the probe, or choose points in the checks.
+
 ## Setting up
 
 *Spare IPs → Set IPs* on the node. *Take from Remnawave* fills in the node's address and the IPs the panel lists for it (INBOUND and RESERVE first). The current IP belongs in the list too. The order matters: the replacement is the next one after the banned IP.
@@ -23,7 +33,7 @@ The port and SNI come from the node's hosts, or from the inbound when the hosts 
 - An IP is banned when it fails from **more than half** of the points that answered. With two points that is both. The settings also offer "every point" and "at least one point".
 - A ban is confirmed by a second check a minute later. Before the switch the banned IP and all spares are checked once more, together.
 - A spare is taken if it is not banned and more points get through to it than to the current IP. If none qualifies, the hosts stay as they are: the server or the points are likely at fault.
-- A point that reaches none of the IPs and cannot open `ya.ru:443` has lost its internet. Its vote does not count.
+- A point that reaches none of the IPs and cannot open the site `ya.ru` has lost its internet. Its vote does not count.
 - An IP that was put in place stays for at least 10 minutes, so the hosts do not flap.
 - An unban changes nothing by itself: the old IP becomes a spare again.
 

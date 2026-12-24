@@ -159,8 +159,11 @@ func TestNormalize(t *testing.T) {
 	if err := s.Normalize(); err != nil || !slices.Equal(s.Pools[0].IPs, []string{"203.0.113.1", "2001:db8::1"}) {
 		t.Fatalf("%v %v", s.Pools, err)
 	}
-	if c := s.ControlTarget(); c.Key() != "ya.ru:443" {
-		t.Fatalf("control: %s", c.Key())
+	if c := s.ControlTarget(); c.Key() != "ya.ru:443" || c.Mode != checks.ReachTLS || c.SNI != "ya.ru" {
+		t.Fatalf("control: %+v", c)
+	}
+	if c := (&Settings{Control: "192.0.2.1:80"}).ControlTarget(); c.Key() != "192.0.2.1:80" || c.Mode != checks.ReachConnect {
+		t.Fatalf("a control of one's own: %+v", c)
 	}
 	for name, bad := range map[string]Settings{
 		"a name":        {Pools: []Pool{{Node: "n", IPs: []string{"de.example"}}}},
