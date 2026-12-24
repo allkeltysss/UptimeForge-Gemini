@@ -81,6 +81,7 @@ type failoverRun struct {
 	st      failoverState
 	notes   map[string]string // node -> why it is not checked (see FailoverNode.Note)
 	running map[string]bool   // nodes at work
+	wake    chan struct{}     // a run has ended: its place is free
 
 	hosts     []remnawave.Host
 	hostsAt   time.Time
@@ -302,8 +303,12 @@ func (a *App) panelInbounds() map[string]remnawave.Inbound {
 	return out
 }
 
-// pollFailover checks due addresses every 20 s.
+// pollFailover checks due addresses every 20 s, and when a run has ended.
 func (a *App) pollFailover(ctx context.Context) {
+	wake := make(chan struct{}, 1)
+	a.fo.mu.Lock()
+	a.fo.wake = wake
+	a.fo.mu.Unlock()
 	tick := time.NewTicker(20 * time.Second)
 	defer tick.Stop()
 	for {
@@ -311,6 +316,7 @@ func (a *App) pollFailover(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-wake:
 		}
 		if err := a.runDueFailover(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			a.Log.Warn("ip failover", "err", err)
@@ -338,10 +344,34 @@ func (a *App) runDueFailover(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return nil // shown on the page, and told above when it lasts
 	}
+	// Only nodes with something to measure take a place, those that waited
+	// longest first: else the top of the list keeps the rest from their turn.
+	var jobs []*poolRun
 	for _, p := range set.Pools {
-		if p.Enabled {
-			a.startFailover(ctx, set, p, false)
+		if !p.Enabled {
+			continue
 		}
+		r.mu.Lock()
+		busy := r.running[p.Node]
+		r.mu.Unlock()
+		if busy {
+			continue
+		}
+		if j := a.planPool(ctx, set, p, false); j != nil {
+			jobs = append(jobs, j)
+		}
+	}
+	slices.SortStableFunc(jobs, func(x, y *poolRun) int {
+		if (len(x.used) > 0) != (len(y.used) > 0) { // addresses in use before spares
+			if len(x.used) > 0 {
+				return -1
+			}
+			return 1
+		}
+		return x.oldest.Compare(y.oldest)
+	})
+	for _, j := range jobs {
+		a.startFailover(ctx, j.pool.Node, false, func() { a.runPool(ctx, j) })
 	}
 	return nil
 }
@@ -360,28 +390,32 @@ func (a *App) tellPanel(ctx context.Context, now time.Time) {
 	}
 }
 
-// startFailover runs a node's pool in the background unless it is running.
-func (a *App) startFailover(ctx context.Context, set failover.Settings, p failover.Pool, all bool) bool {
+// startFailover does run, a node's work, in the background unless the node is
+// at work already or, without force, failoverParallel others are.
+func (a *App) startFailover(ctx context.Context, node string, force bool, run func()) {
 	r := &a.fo
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := a.loadFailover(ctx); err != nil {
 		a.Log.Warn("ip failover: read the state", "err", err)
-		return false
+		return
 	}
-	if r.running[p.Node] || len(r.running) >= failoverParallel && !all {
-		return false
+	if r.running[node] || len(r.running) >= failoverParallel && !force {
+		return
 	}
-	r.running[p.Node] = true
+	r.running[node] = true
 	go func() {
 		defer func() {
 			r.mu.Lock()
-			delete(r.running, p.Node)
-			r.mu.Unlock()
+			defer r.mu.Unlock()
+			delete(r.running, node)
+			select {
+			case r.wake <- struct{}{}:
+			default:
+			}
 		}()
-		a.runPool(ctx, set, p, all)
+		run()
 	}()
-	return true
 }
 
 // RunFailover measures every address of a node now, in the background, and
@@ -398,7 +432,11 @@ func (a *App) RunFailover(ctx context.Context, node string) error {
 	if p == nil {
 		return ErrNotFound
 	}
-	a.startFailover(a.ctx, set, *p, true)
+	a.startFailover(a.ctx, node, true, func() {
+		if j := a.planPool(a.ctx, set, *p, true); j != nil {
+			a.runPool(a.ctx, j)
+		}
+	})
 	return nil
 }
 
@@ -436,29 +474,39 @@ func flatHosts(on map[string][]remnawave.Host) []remnawave.Host {
 	return out
 }
 
-// runPool measures a node's due addresses (every one with all) and replaces
-// the banned ones that hosts carry.
-func (a *App) runPool(ctx context.Context, set failover.Settings, p failover.Pool, all bool) {
+// poolRun is a node's addresses to measure now, and how.
+type poolRun struct {
+	set         failover.Settings
+	pool        failover.Pool
+	node        remnawave.Node
+	target      bans.Target
+	on          map[string][]remnawave.Host // the hosts by address
+	used, spare []string                    // due: in hosts, and not
+	oldest      time.Time                   // the longest-ago run among used, else among spare
+}
+
+// planPool is a node's due addresses (every one with all), nil when there are
+// none or they cannot be checked: the note says why. It measures nothing.
+func (a *App) planPool(ctx context.Context, set failover.Settings, p failover.Pool, all bool) *poolRun {
 	r := &a.fo
 	node := a.panelNode(p.Node)
 	switch {
 	case node == nil:
 		a.setNote(p.Node, noteNoNode)
-		return
+		return nil
 	case node.IsDisabled:
 		a.setNote(p.Node, noteDisabled)
-		return
+		return nil
 	}
 	hosts, err := a.failoverHosts(ctx, time.Minute)
 	if err != nil {
-		return
+		return nil
 	}
 	on := hostsOn(hosts, p.IPs)
-	control := set.ControlTarget()
 	target, err := p.Target(flatHosts(on), *node, a.panelInbounds())
 	if err != nil {
 		a.setNote(p.Node, noteNoCheck)
-		return
+		return nil
 	}
 	for _, pt := range failoverPoints(&set, a.failoverProbes(), a.NodeRefs(), node.UUID) {
 		if pt.Usable {
@@ -467,7 +515,7 @@ func (a *App) runPool(ctx context.Context, set failover.Settings, p failover.Poo
 	}
 	if len(target.Probes) == 0 {
 		a.setNote(p.Node, noteNoPoints)
-		return
+		return nil
 	}
 	note := ""
 	if len(on) == 0 {
@@ -476,25 +524,40 @@ func (a *App) runPool(ctx context.Context, set failover.Settings, p failover.Poo
 	a.setNote(p.Node, note)
 
 	now := time.Now()
-	var used, spare []string
+	j := &poolRun{set: set, pool: p, node: *node, target: target, on: on}
+	var usedAt, spareAt []time.Time
 	r.mu.Lock()
 	for _, ip := range p.IPs {
 		last := r.st.IPs[ip].LastRun
 		if len(on[ip]) > 0 {
 			if all || now.Sub(last) >= set.EveryD() {
-				used = append(used, ip)
+				j.used, usedAt = append(j.used, ip), append(usedAt, last)
 			}
 		} else {
 			delete(r.st.Problem, ip) // no host carries it any more: nothing is stuck on it
 			if all || now.Sub(last) >= set.SpareEveryD() {
-				spare = append(spare, ip)
+				j.spare, spareAt = append(j.spare, ip), append(spareAt, last)
 			}
 		}
 	}
 	r.mu.Unlock()
-	if len(used)+len(spare) == 0 {
-		return
+	switch {
+	case len(usedAt) > 0:
+		j.oldest = slices.MinFunc(usedAt, time.Time.Compare)
+	case len(spareAt) > 0:
+		j.oldest = slices.MinFunc(spareAt, time.Time.Compare)
+	default:
+		return nil
 	}
+	return j
+}
+
+// runPool measures what planPool found due and replaces the banned addresses
+// that hosts carry.
+func (a *App) runPool(ctx context.Context, j *poolRun) {
+	r := &a.fo
+	set, p, node, target, on, used, spare := j.set, j.pool, j.node, j.target, j.on, j.used, j.spare
+	control := set.ControlTarget()
 	defer a.saveFailover(ctx)
 
 	got := a.measureIPs(ctx, target, control, append(slices.Clone(used), spare...))
@@ -527,7 +590,7 @@ func (a *App) runPool(ctx context.Context, set failover.Settings, p failover.Poo
 		verdict := a.keepIP(ip, got[ip], set.BanAt)
 		switch verdict {
 		case bans.VerdictBanned:
-			a.rescue(ctx, set, p, *node, target, ip, on)
+			a.rescue(ctx, set, p, node, target, ip, on)
 		case bans.VerdictOpen, bans.VerdictPartial:
 			r.mu.Lock()
 			problem := r.st.Problem[ip]
@@ -538,7 +601,7 @@ func (a *App) runPool(ctx context.Context, set failover.Settings, p failover.Poo
 			}
 		}
 	}
-	a.checkSpares(ctx, p, *node)
+	a.checkSpares(ctx, p, node)
 }
 
 // measureIPs runs the reach check of target against each address. A point
