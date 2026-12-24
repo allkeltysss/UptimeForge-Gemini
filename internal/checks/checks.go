@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/wh3r3ar3you/uptimeforge/internal/xray"
 )
 
 // Duration is a time.Duration written as "30s" / "5m" in YAML and JSON.
@@ -427,6 +429,9 @@ func fail(reason string, err error) Result {
 // socket errors differently ("actively refused", "forcibly closed"), and
 // agents run there too.
 func reasonOf(ctx context.Context, err error) string {
+	if _, ok := errors.AsType[*xray.ProxyError](err); ok {
+		return "via" // the probe's own proxy: nothing was learned about the target
+	}
 	if ctx.Err() != nil {
 		return "timeout"
 	}

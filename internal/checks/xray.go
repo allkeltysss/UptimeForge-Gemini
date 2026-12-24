@@ -42,6 +42,10 @@ func checkXray(ctx context.Context, s *Spec, env *Env) Result {
 		if err := json.Unmarshal(env.Via, &via); err != nil {
 			return fail("config", fmt.Errorf("probe via: %w", err))
 		}
+		var err error
+		if via, err = xray.SettleAuth(ctx, via); err != nil {
+			return fail(reasonOf(ctx, err), err)
+		}
 	}
 	var inst *xray.Instance
 	var err error

@@ -94,7 +94,7 @@ func ParseLink(raw string) (l *Link, err error) {
 		return parseShadowsocks(raw)
 	case "hysteria2", "hy2":
 		return parseHysteria2(raw)
-	case "socks", "socks5", "http", "https":
+	case "socks", "socks5", "socks5h", "http", "https":
 		return parseSimpleProxy(raw)
 	}
 	return nil, fmt.Errorf("unsupported scheme %q", scheme)
@@ -360,7 +360,8 @@ func parseHysteria2(raw string) (*Link, error) {
 func parseSimpleProxy(raw string) (*Link, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, err
+		// url's own error quotes the link, password and all.
+		return nil, fmt.Errorf("malformed proxy link: want socks5://login:password@host:port")
 	}
 	host, port, err := splitHostPort(u)
 	if err != nil {

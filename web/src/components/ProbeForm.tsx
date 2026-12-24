@@ -16,7 +16,18 @@ const L = {
     m_local_hint: 'Проверки выполняются из сети, где стоит хаб. Удобно как контрольная точка за пределами РФ.',
     name: 'Название', name_ph: 'Дом · Москва', id: 'ID', country: 'Страна', country_hint: 'По стране определяется «блок в регионе»',
     city: 'Город', isp: 'Провайдер', kind: 'Тип сети', k_home: 'домашняя', k_dc: 'датацентр', k_mobile: 'мобильная', k_proxy: 'прокси',
-    via: 'Ссылка на прокси', via_ph: 'socks5://user:pass@1.2.3.4:1080 или vless://…', concurrency: 'Параллельных проверок',
+    via: 'Ссылка на прокси', via_ph: 'socks5://user:pass@1.2.3.4:1080 или vless://…', via_hint: 'Подойдёт и host:port:login:password, это будет SOCKS5. Для HTTP-прокси добавьте http:// в начало.',
+    px_check: 'Проверить прокси', px_busy: 'Проверяю прокси…', px_ok: 'Работает. Выход: {0}', px_bad: 'Прокси не работает',
+    px_dns: 'Адрес прокси не находится в DNS. Проверьте, нет ли опечатки.',
+    px_refused: 'Прокси отклонил подключение: неверный порт или он выключен.',
+    px_unreachable: 'С хаба не удаётся подключиться к прокси.',
+    px_timeout: 'Прокси не отвечает. Возможно, он не принимает подключения с IP хаба или хостинг закрывает этот порт.',
+    px_not_socks: 'На этом порту не SOCKS5. Если это HTTP-прокси, начните ссылку с http://.',
+    px_auth: 'Прокси не принял логин или пароль. Если доступ у продавца привязан к IP, добавьте там IP хаба.',
+    px_no_auth: 'Прокси требует логин и пароль, а в ссылке их нет.',
+    px_blocked: 'Прокси принял вход, но запрещает подключаться к сайтам на порту 443.',
+    px_closed: 'Прокси сразу закрыл соединение: это не порт SOCKS5 или IP хаба не разрешён у продавца.',
+    px_no_exit: 'Вход принят, но сайты через прокси не открываются: {0}', concurrency: 'Параллельных проверок',
     install: 'Установка агента', once: 'Токен показан один раз. Сохраните команду — потом токен можно только перевыпустить.',
     plain_http: 'Хаб открыт по http: токен агента и все проверки (с VPN-ссылками) пойдут открытым текстом. Включите HTTPS и задайте UF_PUBLIC_URL с https://.',
     rw_node: 'Нода Remnawave', rw_node_hint: 'Укажите, если хаб не нашёл ноду сам. Пусто — по имени, адресу ноды или IP, с которого подключается агент.', rw_node_gone: 'нода удалена из панели',
@@ -48,7 +59,18 @@ const L = {
     m_local_hint: 'Checks run from the hub’s own network. A good control point outside the filtered region.',
     name: 'Name', name_ph: 'Home · Berlin', id: 'ID', country: 'Country', country_hint: '“Blocked in a region” is decided by country',
     city: 'City', isp: 'ISP', kind: 'Network', k_home: 'home', k_dc: 'datacenter', k_mobile: 'mobile', k_proxy: 'proxy',
-    via: 'Proxy link', via_ph: 'socks5://user:pass@1.2.3.4:1080 or vless://…', concurrency: 'Parallel checks',
+    via: 'Proxy link', via_ph: 'socks5://user:pass@1.2.3.4:1080 or vless://…', via_hint: 'host:port:login:password works too and is taken for SOCKS5. For an HTTP proxy put http:// in front.',
+    px_check: 'Check the proxy', px_busy: 'Checking the proxy…', px_ok: 'Works. Exit: {0}', px_bad: 'The proxy does not work',
+    px_dns: 'The proxy host does not resolve. Check it for a typo.',
+    px_refused: 'The proxy refused the connection: wrong port, or it is down.',
+    px_unreachable: 'The hub cannot connect to the proxy.',
+    px_timeout: 'The proxy does not answer. It may not accept connections from the hub’s IP, or the hosting blocks this port.',
+    px_not_socks: 'This port does not speak SOCKS5. For an HTTP proxy start the link with http://.',
+    px_auth: 'The proxy rejected the login or the password. If the seller ties access to an IP, add the hub’s IP there.',
+    px_no_auth: 'The proxy wants a login and a password, and the link has none.',
+    px_blocked: 'The proxy let us in but does not allow connections to sites on port 443.',
+    px_closed: 'The proxy closed the connection at once: not a SOCKS5 port, or the seller does not allow the hub’s IP.',
+    px_no_exit: 'The login works, but no site opens through the proxy: {0}', concurrency: 'Parallel checks',
     install: 'Install the agent', once: 'The token is shown once. Keep the command — later you can only rotate the token.',
     plain_http: 'The hub is served over http: the agent token and every check (with VPN links) travel in clear text. Enable HTTPS and set UF_PUBLIC_URL to https://.',
     rw_node: 'Remnawave node', rw_node_hint: 'Pick it when the hub did not find the node itself. Empty: matched by name, by the node address or by the IP the agent connects from.', rw_node_gone: 'node deleted from the panel',
@@ -229,6 +251,7 @@ export function ProbeForm({ initial, network, opened, onClose, hubURL }: {
   // A proxy's country is looked up from its link, unless the user picked one.
   const picked = useRef(editing && !!initial?.labels?.country);
   const [geo, setGeo] = useState<{ busy?: boolean; ip?: string; source?: string; country?: string; err?: string } | null>(null);
+  const exitOf = useRef(''); // the link whose exit gave the country: it outranks the server's
   useEffect(() => {
     if (mode !== 'via' || !p.via || picked.current) return;
     const link = p.via;
@@ -237,13 +260,40 @@ export function ProbeForm({ initial, network, opened, onClose, hubURL }: {
       try {
         const r = await api<{ ip: string; country: string; source: string }>('POST', '/api/v1/geoip/proxy', { link });
         setGeo({ ip: r.ip, source: r.source, country: r.country });
-        if (r.country && !picked.current) label('country', r.country);
+        if (r.country && !picked.current && exitOf.current !== link) label('country', r.country);
       } catch (e) {
         setGeo({ err: e instanceof ApiError ? e.message : String(e) });
       }
     }, 600);
     return () => clearTimeout(timer);
   }, [p.via, mode]);
+
+  // The exit tells more than the proxy's own address: a residential proxy's
+  // server is often abroad while its exits are not.
+  const [px, setPx] = useState<{ link: string; busy?: boolean; ok?: boolean; text?: string } | null>(null);
+  const pxLink = useRef('');
+  const checkProxy = async () => {
+    const link = p.via;
+    if (!link) return;
+    pxLink.current = link;
+    setPx({ link, busy: true });
+    try {
+      const r = await api<{ ok: boolean; ip?: string; country?: string; operator?: string; org?: string; ms?: number; code?: string; error?: string }>('POST', '/api/v1/proxy/check', { link });
+      if (pxLink.current !== link) return;
+      if (!r.ok) {
+        const known = ['dns', 'refused', 'unreachable', 'timeout', 'not_socks', 'auth', 'no_auth', 'blocked', 'closed', 'no_exit'].includes(r.code ?? '');
+        setPx({ link, text: known ? t(`px_${r.code}` as 'px_no_exit', r.error ?? '') : r.error });
+        return;
+      }
+      setPx({ link, ok: true, text: t('px_ok', [r.ip, r.country?.toUpperCase(), r.org, `${r.ms} ms`].filter(Boolean).join(' · ')) });
+      if (r.country && !picked.current) {
+        exitOf.current = link;
+        label('country', r.country);
+      }
+    } catch (e) {
+      if (pxLink.current === link) setPx({ link, text: e instanceof ApiError ? e.message : String(e) });
+    }
+  };
 
   const submit = async () => {
     setErr('');
@@ -329,8 +379,18 @@ export function ProbeForm({ initial, network, opened, onClose, hubURL }: {
               label={t('trusted')} description={t('trusted_hint')} />
           )}
           {mode === 'via' && (
-            <Textarea label={t('via')} placeholder={t('via_ph')} autosize minRows={1} styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12 } }}
+            <Textarea label={t('via')} description={t('via_hint')} placeholder={t('via_ph')} autosize minRows={1} styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12 } }}
               value={p.via ?? ''} onChange={(e) => { const via = e.currentTarget.value.trim(); setP((x) => ({ ...x, via })); }} required />
+          )}
+          {mode === 'via' && (
+            <Group gap="sm" wrap="nowrap" align="flex-start">
+              <Button size="xs" variant="light" onClick={checkProxy} disabled={!p.via} loading={px?.busy && px.link === p.via} style={{ flexShrink: 0 }}>{t('px_check')}</Button>
+              {px && px.link === p.via && (
+                <Text size="sm" c={px.busy ? 'dimmed' : px.ok ? 'green' : 'red'} role="status" style={{ overflowWrap: 'anywhere' }}>
+                  {px.busy ? t('px_busy') : px.ok ? px.text : `${t('px_bad')}. ${px.text ?? ''}`}
+                </Text>
+              )}
+            </Group>
           )}
           {mode === 'via' && <MobileFields p={p} setP={setP} editing={editing && !!initial?.mobile} t={t} lang={lang} />}
           <Group grow align="flex-start">
@@ -339,11 +399,11 @@ export function ProbeForm({ initial, network, opened, onClose, hubURL }: {
               filter={({ options, search }) => (options as { value: string }[]).filter((o) => countryMatches(o.value, search)) as typeof options}
               value={p.labels?.country ?? null} onChange={(v) => { picked.current = !!v; label('country', v ?? ''); }}
               inputWrapperOrder={['label', 'description', 'input', 'error']}
-              error={mode === 'via' && geo?.err ? t('geo_err', geo.err) : undefined} />
+              error={mode === 'via' && geo?.err && !(px?.ok && px.link === p.via) ? t('geo_err', geo.err) : undefined} />
             <Select label={t('kind')} data={(['home', 'dc', 'mobile', 'proxy'] as const).map((k) => ({ value: k, label: t(`k_${k}`) }))}
               value={p.labels?.kind ?? null} onChange={(v) => label('kind', v ?? '')} clearable />
           </Group>
-          {mode === 'via' && geo && !geo.err && (
+          {mode === 'via' && geo && !geo.err && !(px?.ok && px.link === p.via) && (
             <Text size="xs" c="dimmed" mt={-8}>
               {geo.busy ? t('geo_busy') : geo.country ? t('geo_found', geo.ip ?? '', geo.source ?? '') : t('geo_unknown', geo.ip ?? '')}
             </Text>

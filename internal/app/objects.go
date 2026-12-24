@@ -94,6 +94,7 @@ func (a *App) SaveProbe(ctx context.Context, p hub.ProbeConfig, create bool) (to
 		return "", err
 	}
 	p.Token = ""
+	p.Via = xray.ProxyLink(p.Via)
 	if !p.Virtual() {
 		p.TokenHash = old.TokenHash
 		if p.TokenHash == "" {

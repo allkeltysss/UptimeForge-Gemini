@@ -166,6 +166,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/settings/telegram/chats", admin(s.telegramChats))
 	mux.Handle("POST /api/v1/settings/remnawave/test", admin(s.testRemnawave))
 	mux.Handle("POST /api/v1/geoip/proxy", admin(s.locateProxy))
+	mux.Handle("POST /api/v1/proxy/check", admin(s.checkProxy))
 	mux.Handle("GET /api/v1/templates", admin(s.templatesInfo))
 	mux.Handle("GET /api/v1/report/preview", admin(s.reportPreview))
 	mux.Handle("POST /api/v1/report/send", admin(s.reportSend))
