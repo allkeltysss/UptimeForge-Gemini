@@ -145,6 +145,7 @@ func (h *Hub) baselineCheck(id string, s checks.Spec, only []string) CheckConfig
 
 func (h *Hub) assignmentFor(p *probe) proto.Assign {
 	a := proto.Assign{Probe: p.cfg.ID, Via: p.via, Concurrency: p.cfg.Concurrency, Checks: []checks.Spec{}}
+	m := p.cfg.Mobile
 	if p.cfg.Checker() {
 		a.Metrics = new(bool) // a checker's host is not ours to watch
 		a.LocalIP = true      // its home network is what it is labelled by
@@ -155,7 +156,7 @@ func (h *Hub) assignmentFor(p *probe) proto.Assign {
 		ch := h.checks[id]
 		for _, pid := range ch.probes {
 			if pid == p.cfg.ID {
-				a.Checks = append(a.Checks, ch.cfg.Spec)
+				a.Checks = append(a.Checks, mobileSpec(m, ch.cfg.Spec))
 				break
 			}
 		}
@@ -405,7 +406,7 @@ func (h *Hub) evaluate(ch *check, now time.Time) {
 		p := h.probes[pid]
 		st := ch.state[pid]
 		fresh := st != nil && now.Sub(st.at) <= staleAfter(&ch.cfg)
-		if !p.online || p.noNet || !fresh {
+		if !p.online || p.noNet || p.wrongExit || !fresh {
 			if !fresh && h.awaited(p, ch, now) {
 				expected++
 			}
@@ -450,7 +451,7 @@ func (h *Hub) evaluate(ch *check, now time.Time) {
 // Such a probe is expected, not absent: after a restart agents come back one
 // by one, and the first one's view is not everybody's.
 func (h *Hub) awaited(p *probe, ch *check, now time.Time) bool {
-	if p.noNet {
+	if p.noNet || p.wrongExit {
 		return false
 	}
 	if st := ch.state[p.cfg.ID]; st != nil && !st.at.Before(p.since) {
