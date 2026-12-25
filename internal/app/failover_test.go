@@ -18,6 +18,7 @@ import (
 	"github.com/wh3r3ar3you/uptimeforge/internal/failover"
 	"github.com/wh3r3ar3you/uptimeforge/internal/hub"
 	"github.com/wh3r3ar3you/uptimeforge/internal/notify"
+	"github.com/wh3r3ar3you/uptimeforge/internal/remnawave"
 	"github.com/wh3r3ar3you/uptimeforge/internal/store/pgtest"
 )
 
@@ -437,5 +438,64 @@ func TestFailoverByHand(t *testing.T) {
 	}
 	if w.hosts["a"] != ip2 {
 		t.Fatalf("%v", w.hosts)
+	}
+}
+
+// Every node gets its turn, however many there are and wherever it stands in
+// the list: one with nothing due takes no place, and the one whose address in
+// use has waited longest goes first.
+func TestFailoverManyNodes(t *testing.T) {
+	a, w := foApp(t)
+	const count = 3 * failoverParallel
+	base := (*a.nodes.Load())[0]
+	var nodes []remnawave.Node
+	set := failover.Settings{Pools: []failover.Pool{}}
+	var ips []string
+	for i := range count {
+		n := base
+		n.UUID, n.Name = fmt.Sprintf("m%d", i), fmt.Sprintf("M-%d", i)
+		ip := fmt.Sprintf("192.0.2.%d", i+1)
+		nodes, ips = append(nodes, n), append(ips, ip)
+		w.set(func() { w.hosts[n.UUID] = ip })
+		set.Pools = append(set.Pools, failover.Pool{Node: n.UUID, Enabled: true, IPs: []string{ip}})
+	}
+	// Nodes that cannot be checked are due for ever and must not be in the way.
+	for i := range failoverParallel {
+		set.Pools = slices.Insert(set.Pools, 0, failover.Pool{Node: fmt.Sprintf("gone%d", i), Enabled: true, IPs: []string{fmt.Sprintf("192.0.2.%d", 100+i)}})
+	}
+	a.nodes.Store(&nodes)
+	ctx := context.Background()
+	if err := a.SetFailoverSettings(ctx, set); err != nil {
+		t.Fatal(err)
+	}
+	for range count / failoverParallel {
+		run(t, a)
+	}
+	for _, ip := range ips {
+		if w.ran[ip] != 1 {
+			t.Fatalf("%s was checked %d times: %v", ip, w.ran[ip], w.ran)
+		}
+	}
+	if v, _ := a.Failover(ctx); !slices.ContainsFunc(v.Nodes, func(n FailoverNode) bool { return n.UUID == "gone0" && n.Note == noteNoNode }) {
+		t.Fatal("a node that is not on the panel is not said to be")
+	}
+
+	// All are due, the last ones for longest.
+	a.fo.mu.Lock()
+	for i, ip := range ips {
+		st := a.fo.st.IPs[ip]
+		st.LastRun = time.Now().Add(-time.Hour - time.Duration(i)*time.Minute)
+		a.fo.st.IPs[ip] = st
+	}
+	a.fo.mu.Unlock()
+	run(t, a)
+	for i, ip := range ips {
+		want := 1
+		if i >= count-failoverParallel {
+			want = 2
+		}
+		if w.ran[ip] != want {
+			t.Fatalf("%s was checked %d times, not %d: %v", ip, w.ran[ip], want, w.ran)
+		}
 	}
 }
